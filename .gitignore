@@ -1,0 +1,22 @@
+# Data is never committed (too large; provider data)
+data/*
+!data/README.md
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# Model outputs that are large
+*.parquet
+*.pkl
+*.joblib
+
+# OS / editors
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

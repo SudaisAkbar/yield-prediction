@@ -23,9 +23,9 @@
 | PASS | train_long: row count = snapshot x not-ended periods | 7,677,097 vs 7,677,097 |
 | PASS | train_long: no leak columns |  |
 | PASS | same (snapshot, period) rows as provider's train.csv.gz | 0 only in ours, 0 only in csv, 7,677,097 in csv |
-| PASS | milk_kg values equal to train.csv.gz | max abs diff 0.00e+00, same missing pattern: True |
-| PASS | fat_pct values equal to train.csv.gz | max abs diff 0.00e+00, same missing pattern: True |
-| PASS | protein_pct values equal to train.csv.gz | max abs diff 0.00e+00, same missing pattern: True |
+| PASS | milk_kg values equal to train.csv.gz | max abs diff 7.11e-15, same missing pattern: True |
+| PASS | fat_pct values equal to train.csv.gz | max abs diff 1.78e-15, same missing pattern: True |
+| PASS | protein_pct values equal to train.csv.gz | max abs diff 8.88e-16, same missing pattern: True |
 | WARN | missing shares match provider's columns.csv (+/-0.005); our data_dictionary.md uses shares computed from the files | prev_peak_milk (off by 0.098), days_since_last_mpr (off by 0.013), herd_avg_milk_305 (off by 0.111), herd_avg_fat_pct (off by 0.008), herd_avg_protein_pct (off by 0.008), spav (off by 0.052), spav_reliability (off by 0.052) |
 | PASS | train and test have similar missing shares (+/-0.02) |  |
 | PASS | targets: no missing milk | 0 |

@@ -36,11 +36,16 @@ pred = pd.DataFrame(model.predict(val[FEATURES]), columns=TARGETS, index=val.ind
 scores = evaluate(val[TARGETS], pred, val)                # MEDAE + MAE per target and subset
 scores = evaluate(val[TARGETS], pred, val, ci=True)       # + 95% CI by resampling herds
 
-# Score on test-like snapshots too: test snapshots are earlier in the lactation than training ones
+# Score on test-like snapshots too: test snapshots are earlier in the lactation than training ones.
+# Pick them once on the full training table, as run_baselines.py does, so the rows are the same
+# as in baseline_scores.csv. (Picking them per fold or on a herd sample gives other rows.)
 test = load_test(columns=["lact_id", "dim"])
-tl = test_like_snapshots(val, test)
+tl_index = test_like_snapshots(train, test).index           # train = load_train(), all herds
+tl = val[val.index.isin(tl_index)]
 scores_tl = evaluate(tl[TARGETS], pred.loc[tl.index], tl, ci=True)
 ```
+
+To compare with the baselines, collect the out-of-fold predictions of all 5 folds and score them together on the `tl_index` rows, the same way `run_baselines.py` does.
 
 - `val` (the `meta` argument) needs `herd_id`, `is_calving_day`, `parity`, `period`.
 - Subsets: `all`, `calving_day`, `later`, `first_lact` (parity 1), `older`, `period_1` ... `period_10`.

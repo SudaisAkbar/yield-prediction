@@ -1,4 +1,4 @@
-# 03 Models (Ayesha)
+# 03 Models
 
 How to use the three outputs of this step: the training notebook, the model results table and
 the saved predictions.

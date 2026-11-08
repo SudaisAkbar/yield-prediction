@@ -1,4 +1,4 @@
-# 01 Data and split (Sudais)
+# 01 Data and split
 
 Builds the team table and the herd folds from the provider's raw files. Everyone else starts from these outputs.
 

@@ -1,4 +1,4 @@
-# 02 Evaluation and baselines (Shadu)
+# 02 Evaluation and baselines
 
 The team's scoring function and the simple baselines every model must beat.
 

@@ -14,6 +14,13 @@ venv/
 *.pkl
 *.joblib
 
+# 03_models run files: per-fold checkpoints, half-written files, sample (smoke test) results,
+# and the LightGBM CUDA build from Colab
+03_models/results/folds/
+03_models/results/sample/
+*.tmp
+wheels/
+
 # OS / editors
 .DS_Store
 Thumbs.db

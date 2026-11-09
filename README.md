@@ -110,27 +110,27 @@ Test-like MEDAE, out-of-fold on all 199 herds (95% CI by resampling herds); full
 
 ### 5. Features (`04_features_explain/`)
 
-**Exploration.** Missing values follow three rules that the provider's flags already mark: no test-day values on the calving day (`is_calving_day`), no previous lactation for first-lactation cows (`has_prev_lact`), no breeding value for 72% of rows (`has_ebv`). So missing values are kept as they are and no new flags were added. One breed dominates (EHF 83% of lactations, EPK 13%).
+**Exploration.** Missing values follow three rules that the provider's flags already mark: no test-day values on the calving day (`is_calving_day`), no previous lactation for first-lactation cows (`has_prev_lact`), no breeding value for 72% of rows (`has_ebv`). Missing values are therefore kept as they are, and no new flags were needed. EHF is the main breed (83% of lactations, EPK 13%).
 
 **New features** (`src/features.py`, tested in `tests/test_features.py`):
 
 | Feature | What | Why |
 | --- | --- | --- |
-| `breed_group` | EHF, EPK, EK, or `other`; replaces `breed` | the small breeds have too few lactations to learn from, and the test set has breeds never seen in training |
+| `breed_group` | EHF, EPK, EK or `other`, replaces `breed` | the small breeds have too few lactations to learn from, and the test set has breeds never seen in training |
 | `td_milk_change`, `td_fat_change`, `td_protein_change` | change since the previous test day | a jump since the last test day is often partly undone later |
 | `milk_vs_peak` | current test-day milk / highest test-day milk so far | cows at or near their peak drop the most in the coming months |
 | `days_to_period_mid` | days from the snapshot to the middle of the future period | the further ahead the period, the more milk drops |
 
-To train with them, call `add_features()` and use `src.features.MODEL_FEATURES` instead of `FEATURES` (see `04_features_explain/README.md`). `FEATURES` itself is unchanged.
+To use them in a model, call `add_features()` and train on `src.features.MODEL_FEATURES` instead of `FEATURES`. `FEATURES` itself is unchanged (details in `04_features_explain/README.md`).
 
-**Result.** `lgbm_l1` with Ayesha's settings, trained with the new features on the same folds and scored on the same test-like rows:
+**Result.** `lgbm_l1` from section 3 (same settings), retrained with the new features on the same folds and scored on the same test-like rows:
 
-| Target | `lgbm_l1` | `lgbm_l1` + new features | Change |
+| Target | Without new features | With new features | Change |
 | --- | --- | --- | --- |
 | milk_kg (kg/day) | 3.119 | **3.089** (3.013-3.167) | -1.0% |
 | fat_pct | 0.298 | **0.293** (0.283-0.303) | -1.7% |
 | protein_pct | 0.117 | **0.115** (0.113-0.118) | -1.3% |
 
 - With the new features, `lgbm_l1` is the best model for all three targets (ahead of `xgb_l1` above).
-- The gain comes from later snapshots (milk -1.7%, fat -3.2%, protein -2.5%); the calving day does not change, because the new features need test days.
-- The gain is small and the CIs overlap, but it points the same way for all three targets, and again in a check on 10% of the herds with both models trained on the same computer.
+- The gain comes from later snapshots (milk -1.7%, fat -3.2%, protein -2.5%). The calving day does not change, because the new features need test days.
+- The gain is small and the 95% CIs overlap, but it points the same way for all three targets, and again in a check on 10% of the herds with both models trained on the same computer.

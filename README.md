@@ -107,3 +107,30 @@ Test-like MEDAE, out-of-fold on all 199 herds (95% CI by resampling herds); full
 - Every boosted model and the random forest beat the -10% goal on all three targets by a wide margin; the linear model only reaches it for protein.
 - L1 beats L2 in both libraries, as expected for a median-based metric. The top models' CIs overlap, so `xgb_l1`, `lgbm_l1` and the Huber models are statistically close; the clear gaps are boosting vs random forest vs linear.
 - Calving day stays the hard case: milk MEDAE 4.30 for `xgb_l1` (baseline 4.97) vs 2.64 on later snapshots (baseline 4.17).
+
+### 5. Features (`04_features_explain/`)
+
+**Exploration.** Missing values follow three rules that the provider's flags already mark: no test-day values on the calving day (`is_calving_day`), no previous lactation for first-lactation cows (`has_prev_lact`), no breeding value for 72% of rows (`has_ebv`). So missing values are kept as they are and no new flags were added. One breed dominates (EHF 83% of lactations, EPK 13%).
+
+**New features** (`src/features.py`, tested in `tests/test_features.py`):
+
+| Feature | What | Why |
+| --- | --- | --- |
+| `breed_group` | EHF, EPK, EK, or `other`; replaces `breed` | the small breeds have too few lactations to learn from, and the test set has breeds never seen in training |
+| `td_milk_change`, `td_fat_change`, `td_protein_change` | change since the previous test day | a jump since the last test day is often partly undone later |
+| `milk_vs_peak` | current test-day milk / highest test-day milk so far | cows at or near their peak drop the most in the coming months |
+| `days_to_period_mid` | days from the snapshot to the middle of the future period | the further ahead the period, the more milk drops |
+
+To train with them, call `add_features()` and use `src.features.MODEL_FEATURES` instead of `FEATURES` (see `04_features_explain/README.md`). `FEATURES` itself is unchanged.
+
+**Result.** `lgbm_l1` with Ayesha's settings, trained with the new features on the same folds and scored on the same test-like rows:
+
+| Target | `lgbm_l1` | `lgbm_l1` + new features | Change |
+| --- | --- | --- | --- |
+| milk_kg (kg/day) | 3.119 | **3.089** (3.013-3.167) | -1.0% |
+| fat_pct | 0.298 | **0.293** (0.283-0.303) | -1.7% |
+| protein_pct | 0.117 | **0.115** (0.113-0.118) | -1.3% |
+
+- With the new features, `lgbm_l1` is the best model for all three targets (ahead of `xgb_l1` above).
+- The gain comes from later snapshots (milk -1.7%, fat -3.2%, protein -2.5%); the calving day does not change, because the new features need test days.
+- The gain is small and the CIs overlap, but it points the same way for all three targets, and again in a check on 10% of the herds with both models trained on the same computer.

@@ -123,14 +123,15 @@ Test-like MEDAE, out-of-fold on all 199 herds (95% CI by resampling herds); full
 
 To use them in a model, call `add_features()` and train on `src.features.MODEL_FEATURES` instead of `FEATURES`. `FEATURES` itself is unchanged (details in `04_features_explain/README.md`).
 
-**Result.** `lgbm_l1` from section 3 (same settings), retrained with the new features on the same folds and scored on the same test-like rows:
+**Result.** The two best models from section 3, `lgbm_l1` and `xgb_l1`, retrained with the same settings and the new features on the same folds, and scored on the same test-like rows:
 
-| Target | Without new features | With new features | Change |
+| Model | milk_kg | fat_pct | protein_pct |
 | --- | --- | --- | --- |
-| milk_kg (kg/day) | 3.119 | **3.089** (3.013-3.167) | -1.0% |
-| fat_pct | 0.298 | **0.293** (0.283-0.303) | -1.7% |
-| protein_pct | 0.117 | **0.115** (0.113-0.118) | -1.3% |
+| `lgbm_l1` | 3.119 | 0.298 | 0.117 |
+| `lgbm_l1` + new features | 3.089 (3.013-3.167) | 0.293 (0.283-0.303) | 0.115 (0.113-0.118) |
+| `xgb_l1` | 3.101 | 0.297 | 0.116 |
+| `xgb_l1` + new features | **3.060** (2.978-3.135) | **0.291** (0.281-0.300) | **0.115** (0.113-0.117) |
 
-- With the new features, `lgbm_l1` is the best model for all three targets (ahead of `xgb_l1` above).
-- The gain comes from later snapshots (milk -1.7%, fat -3.2%, protein -2.5%). The calving day does not change, because the new features need test days.
-- The gain is small and the 95% CIs overlap, but it points the same way for all three targets, and again in a check on 10% of the herds with both models trained on the same computer.
+- With the new features, `xgb_l1` is the best model for milk and fat, and ties `lgbm_l1` on protein. Both models improve by about 1 to 2% on every target.
+- The gain comes from later snapshots (milk -1.7% for `lgbm_l1`, -2.5% for `xgb_l1`). The calving day does not change, because the new features need test days.
+- The gain is small and the 95% CIs overlap, but it points the same way for both models and all three targets.

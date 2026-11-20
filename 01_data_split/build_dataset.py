@@ -1,9 +1,10 @@
-"""Build the team tables from the provider's raw files.
+"""Build the team tables from the provider's raw files (data v2: split by calving year).
 
-Inputs  (data/):           train_features.parquet, train_targets.parquet,
-                           test_features.parquet, sample_submission.csv, columns.csv
-Outputs (data/processed/): train_long.parquet, test_long.parquet
-Outputs (01_data_split/):  folds.csv, data_dictionary.md, reports/build_report.md
+Inputs  (data/):           train_features_v2.parquet, train_targets_v2.parquet,
+                           test_features_v2.parquet, test_targets_v2.parquet, columns.csv
+Outputs (data/processed/): train_long.parquet (calvings 2021-2024, with targets)
+                           test_long.parquet  (calvings 2025, with targets)
+Outputs (01_data_split/):  data_dictionary.md, reports/build_report.md
 
 Run from the repo root:
     python 01_data_split/build_dataset.py
@@ -18,11 +19,15 @@ import pandas as pd
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 from src.columns import (  # noqa: E402
-    CATEGORICAL, DATES, DROPPED_LEAKS, FEATURES, IDS, REFERENCE, RENAMES, TARGETS,
+    CATEGORICAL, DATES, DROPPED_LEAKS, FEATURES, IDS, REFERENCE, RENAMES, SPLIT_INFO, TARGETS,
 )
 
 HERE = Path(__file__).resolve().parent
 RAW_TARGETS = ["target_milk_kg_day", "target_fat_pct", "target_protein_pct"]
+
+# The provider's test set has one snapshot per lactation, taken after 0, 1, 3, 6 or 9 observed
+# test days, 20% of lactations each. eval_snapshot copies this design on the training data.
+TEST_STRATA = [0, 1, 3, 6, 9]
 
 
 # ---------------------------------------------------------------- loading + dtypes
@@ -76,28 +81,35 @@ def align_categories(train, test, cols):
     return train, test
 
 
-# ---------------------------------------------------------------- folds
+# ---------------------------------------------------------------- evaluation snapshots
 
-def make_folds(feat, n_folds, seed):
-    """Each herd in exactly one fold; folds balanced by number of lactations.
+def pick_eval_snapshots(feat, seed, strata=TEST_STRATA):
+    """One snapshot per lactation, chosen like the provider's test set.
 
-    Herds are shuffled with the seed (tie-break), then assigned largest first to
-    the fold with the fewest lactations so far.
+    Per calving year, every lactation gets one stratum k (observed test days), with equal
+    shares per stratum, and its snapshot with n_td_observed == k is picked. Strata are filled
+    from the largest k down, because fewer lactations reach 9 test days than 1. A lactation
+    that fits no stratum that still needs lactations is left out.
+    Returns a DataFrame with lact_id, dim.
     """
-    lact_per_herd = feat.groupby("herd_id")["lact_id"].nunique()
     rng = np.random.default_rng(seed)
-    shuffled = lact_per_herd.iloc[rng.permutation(len(lact_per_herd))]
-    ordered = shuffled.sort_values(ascending=False, kind="stable")
-    totals = np.zeros(n_folds, dtype=np.int64)
-    assignment = {}
-    for herd, n in ordered.items():
-        f = int(np.argmin(totals))
-        assignment[herd] = f
-        totals[f] += n
-    folds = pd.DataFrame({"herd_id": list(assignment), "fold": list(assignment.values())})
-    folds["herd_id"] = folds["herd_id"].astype("int64")
-    folds["fold"] = folds["fold"].astype("int8")
-    return folds.sort_values("herd_id").reset_index(drop=True)
+    have = feat[["lact_id", "n_td_observed", "dim"]]
+    year = feat.drop_duplicates("lact_id").set_index("lact_id")["calving_date"].dt.year
+    picked = []
+    for y in sorted(year.unique()):
+        lacts = year.index[year == y].to_numpy()
+        lacts = lacts[rng.permutation(len(lacts))]
+        quota = len(lacts) // len(strata)
+        used = set()
+        for k in sorted(strata, reverse=True):
+            eligible = set(have.loc[have["n_td_observed"] == k, "lact_id"])
+            chosen = [lact for lact in lacts if lact in eligible and lact not in used][:quota]
+            used.update(chosen)
+            picked.append(have[(have["n_td_observed"] == k) & have["lact_id"].isin(chosen)])
+    out = pd.concat(picked)[["lact_id", "dim"]]
+    if out["lact_id"].duplicated().any():
+        raise ValueError("A lactation got two evaluation snapshots")
+    return out.reset_index(drop=True)
 
 
 # ---------------------------------------------------------------- reshape
@@ -129,18 +141,16 @@ def build_train_long(feat, tgt):
     return pd.concat([left, right], axis=1)
 
 
-def build_test_long(test, sub, bounds):
-    """One row per (lact_id, interval) in sample_submission, from each lactation's snapshot row.
-
-    The snapshot is the row with the highest dim of the lactation (the test lactations are
-    truncated at their snapshot).
+def build_test_long(test, test_tgt, bounds):
+    """One row per (lact_id, interval) in the provider's test targets, with the features of
+    the lactation's snapshot (snapshot_dim). The test lactations are truncated at their
+    snapshot, so it is also the lactation's row with the highest dim.
     """
-    snap = test.sort_values(["lact_id", "dim"]).groupby("lact_id", as_index=False).tail(1)
-    rows = sub[["lact_id", "interval"]].merge(snap, on="lact_id", how="left", validate="many_to_one")
-    if rows["dim"].isna().any():
-        raise ValueError("sample_submission has lactations that are not in test_features")
-    rows = rows.merge(bounds, on="interval", how="left", validate="many_to_one")
-    return rows
+    keys = test_tgt.rename(columns={"snapshot_dim": "dim"}).drop(columns=["observed_test_days", "days"])
+    rows = keys.merge(test, on=["lact_id", "dim"], how="left", validate="many_to_one")
+    if rows["herd_id"].isna().any():
+        raise ValueError("test targets have snapshots that are not in test_features")
+    return rows.merge(bounds, on="interval", how="left", validate="many_to_one")
 
 
 def unify_dtypes(train_long, test_long):
@@ -163,10 +173,10 @@ def unify_dtypes(train_long, test_long):
     return train_long, test_long
 
 
-def order_columns(df, with_targets):
-    cols = IDS + [c for c in DATES if c in df.columns] + FEATURES
-    if with_targets:
-        cols += TARGETS + REFERENCE
+def order_columns(df, with_reference):
+    cols = IDS + [c for c in DATES if c in df.columns] + SPLIT_INFO + FEATURES + TARGETS
+    if with_reference:
+        cols += REFERENCE
     unknown = [c for c in df.columns if c not in cols]
     missing = [c for c in cols if c not in df.columns]
     if unknown or missing:
@@ -178,8 +188,8 @@ def order_columns(df, with_targets):
 # ---------------------------------------------------------------- data dictionary
 
 def role_of(col):
-    for name, group in [("identifier", IDS), ("date", DATES), ("feature", FEATURES),
-                        ("target", TARGETS), ("reference", REFERENCE)]:
+    for name, group in [("identifier", IDS), ("date", DATES), ("split", SPLIT_INFO),
+                        ("feature", FEATURES), ("target", TARGETS), ("reference", REFERENCE)]:
         if col in group:
             return name
     return "?"
@@ -192,17 +202,20 @@ def write_dictionary(train_long, provider_cols, path):
         "milk_kg": "mean daily milk yield in the period (kg/day)",
         "fat_pct": "milk-weighted fat % in the period (fat kg / milk kg x 100)",
         "protein_pct": "milk-weighted protein % in the period",
+        "calving_year": "year of calving_date: 2021-2024 in train, 2025 in test",
+        "eval_snapshot": "True on the one snapshot per lactation chosen like the test set "
+                         "(0, 1, 3, 6 or 9 test days observed, 20% each); always True in test",
     }
     day0 = train_long["is_calving_day"] == 1
     lines = [
-        "# Data dictionary: train_long.parquet / test_long.parquet",
+        "# Data dictionary: train_long.parquet / test_long.parquet (data v2)",
         "",
         "One row = one cow snapshot x one future period (1-10) that has not ended at the snapshot.",
-        "`test_long.parquet` has the same columns except targets and reference columns.",
+        "`test_long.parquet` has the same columns except the reference columns (it has targets).",
         "",
         "Roles: **feature** = allowed in models (`src.columns.FEATURES`); **target** = what we "
-        "predict; **identifier** / **date** = never features; **reference** = future information "
-        "for evaluation only, never features.",
+        "predict; **identifier** / **date** / **split** = never features; **reference** = future "
+        "information for evaluation only, never features.",
         "",
         "Missing values are kept as missing (NaN), never filled with 0.",
         "",
@@ -224,73 +237,88 @@ def write_dictionary(train_long, provider_cols, path):
 
 # ---------------------------------------------------------------- main
 
+def md_rows(t):
+    t = t.reset_index()
+    return (["| " + " | ".join(map(str, t.columns)) + " |", "| " + " | ".join("---" for _ in t.columns) + " |"]
+            + ["| " + " | ".join(str(v) for v in row) + " |" for row in t.itertuples(index=False)])
+
+
+def per_year(df):
+    g = df.groupby("calving_year")
+    t = g.agg(lactations=("lact_id", "nunique"), herds=("herd_id", "nunique"), rows=("lact_id", "size"))
+    e = df[df["eval_snapshot"]]
+    t["eval_lactations"] = e.groupby("calving_year")["lact_id"].nunique()
+    t["eval_rows"] = e.groupby("calving_year").size()
+    return t
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("--data-dir", type=Path, default=REPO_ROOT / "data")
     ap.add_argument("--out-dir", type=Path, default=REPO_ROOT / "data" / "processed")
-    ap.add_argument("--n-folds", type=int, default=5)
     ap.add_argument("--seed", type=int, default=42)
     args = ap.parse_args()
     args.out_dir.mkdir(parents=True, exist_ok=True)
     (HERE / "reports").mkdir(exist_ok=True)
 
     print("Loading raw files ...")
-    feat = pd.read_parquet(args.data_dir / "train_features.parquet")
-    tgt = pd.read_parquet(args.data_dir / "train_targets.parquet")
-    test = pd.read_parquet(args.data_dir / "test_features.parquet")
-    sub = pd.read_csv(args.data_dir / "sample_submission.csv",
-                      usecols=["lact_id", "interval"], dtype={"lact_id": "int64", "interval": "int64"})
+    feat = pd.read_parquet(args.data_dir / "train_features_v2.parquet")
+    tgt = pd.read_parquet(args.data_dir / "train_targets_v2.parquet")
+    test = pd.read_parquet(args.data_dir / "test_features_v2.parquet")
+    test_tgt = pd.read_parquet(args.data_dir / "test_targets_v2.parquet")
     provider_cols = pd.read_csv(args.data_dir / "columns.csv")
 
-    report = ["# Build report", ""]
+    report = ["# Build report (data v2)", ""]
 
     def log(line):
         print(line)
         report.append(f"- {line}")
 
-    log(f"train_features: {len(feat):,} rows, {feat['lact_id'].nunique():,} lactations, "
-        f"{feat['herd_id'].nunique()} herds")
-    log(f"train_targets: {len(tgt):,} rows, {tgt['lact_id'].nunique():,} lactations")
-    log(f"test_features: {len(test):,} rows, {test['lact_id'].nunique():,} lactations, "
-        f"{test['herd_id'].nunique()} herds")
-    log(f"sample_submission: {len(sub):,} rows, {sub['lact_id'].nunique():,} lactations")
+    for name, df in [("train_features_v2", feat), ("test_features_v2", test)]:
+        years = df.drop_duplicates("lact_id")["calving_date"].dt.year.value_counts().sort_index()
+        log(f"{name}: {len(df):,} rows, {df['lact_id'].nunique():,} lactations, "
+            f"{df['herd_id'].nunique()} herds; lactations by calving year: "
+            + ", ".join(f"{y}: {n:,}" for y, n in years.items()))
+    log(f"train_targets_v2: {len(tgt):,} rows, {tgt['lact_id'].nunique():,} lactations")
+    log(f"test_targets_v2: {len(test_tgt):,} rows, {test_tgt['lact_id'].nunique():,} lactations")
 
     print("Setting dtypes ...")
     feat = compact_dtypes(feat)
     test = compact_dtypes(test)
     tgt = compact_dtypes(tgt, keep_float64=RAW_TARGETS)
+    test_tgt = compact_dtypes(test_tgt, keep_float64=RAW_TARGETS)
     feat, test = align_categories(feat, test, CATEGORICAL)
 
-    print("Making herd folds ...")
-    folds = make_folds(feat, args.n_folds, args.seed)
-    folds.to_csv(HERE / "folds.csv", index=False, lineterminator="\n")
-    per_fold = (feat.merge(folds, on="herd_id")
-                .groupby("fold").agg(herds=("herd_id", "nunique"), lactations=("lact_id", "nunique"),
-                                     snapshots=("lact_id", "size")))
-    log(f"folds.csv: {len(folds)} herds in {args.n_folds} folds (seed {args.seed})")
+    print("Picking evaluation snapshots ...")
+    ev = pick_eval_snapshots(feat, args.seed)
+    ev["eval_snapshot"] = True
 
     print("Reshaping train to snapshot x future period ...")
     bounds = period_bounds(tgt)
     train_long = build_train_long(feat, tgt)
+    del feat, tgt
     train_long = train_long.drop(columns=[c for c in DROPPED_LEAKS if c in train_long.columns])
-    train_long = train_long.rename(columns=RENAMES)
-    train_long = order_columns(train_long, with_targets=True)
+    train_long = train_long.merge(ev, on=["lact_id", "dim"], how="left")
+    train_long["eval_snapshot"] = train_long["eval_snapshot"].fillna(False).astype(bool)
+    train_long["calving_year"] = train_long["calving_date"].dt.year.astype("int16")
+    train_long = order_columns(train_long.rename(columns=RENAMES), with_reference=True)
     train_long = train_long.sort_values(["lact_id", "dim", "period"]).reset_index(drop=True)
     log(f"train_long: {len(train_long):,} rows x {train_long.shape[1]} columns")
 
     print("Building test table ...")
-    test_long = build_test_long(test, sub, bounds).rename(columns=RENAMES)
-    test_long = order_columns(test_long, with_targets=False)
+    test_long = build_test_long(test, test_tgt, bounds)
+    test_long["eval_snapshot"] = True
+    test_long["calving_year"] = test_long["calving_date"].dt.year.astype("int16")
+    test_long = order_columns(test_long.rename(columns=RENAMES), with_reference=False)
     test_long = test_long.sort_values(["lact_id", "period"]).reset_index(drop=True)
     train_long, test_long = unify_dtypes(train_long, test_long)
     log(f"test_long: {len(test_long):,} rows x {test_long.shape[1]} columns")
 
-    rows_per_fold = train_long.merge(folds, on="herd_id").groupby("fold").size().rename("rows")
-    per_fold = per_fold.join(rows_per_fold)
-    t = per_fold.reset_index()
-    report += ["", "## Folds", "", "| " + " | ".join(t.columns) + " |",
-               "| " + " | ".join("---" for _ in t.columns) + " |"]
-    report += ["| " + " | ".join(str(v) for v in row) + " |" for row in t.itertuples(index=False)]
+    t = pd.concat([per_year(train_long).assign(table="train_long"),
+                   per_year(test_long).assign(table="test_long")])
+    report += ["", "## By calving year", "",
+               "Default split (`load_train()`): train = 2021-2023, valid = 2024. Test = 2025.", ""]
+    report += md_rows(t)
 
     print("Saving ...")
     train_long.to_parquet(args.out_dir / "train_long.parquet", index=False)

@@ -1,6 +1,8 @@
 # Prediction of milk production of dairy cows
 
-Machine learning project with EPJ (Estonian milk recording). For each cow, predict the mean daily milk yield (kg/day), fat % and protein % of every future ~30-day period of her 305-day lactation, from the day she calves and again after each test day. Metric: median absolute error (MEDAE).
+Machine learning project with EPJ (Estonian milk recording). For each cow, predict the mean daily milk yield (kg/day), fat % and protein % of every future ~30-day period of her 305-day lactation, from the day she calves and again after each test day. Metric: median absolute error (MEDAE) of FPCM (fat-protein corrected milk, which combines the three targets), plus MEDAE per target.
+
+> **Data v2 (since 20 Nov 2026).** The partner changed the split to calving year: train = calvings 2021-2024, test = calvings 2025 (with targets), same 200 herds. `01_data_split/` is rebuilt for v2: validation is now train on 2021-2023, score on 2024 (see `01_data_split/README.md`). The results in sections 2-5 below are still the **v1** results (herd folds) and are being redone on v2.
 
 Team: Muhammad Sudais Akbar, Shadu Mady, Ayesha Ateeq Burney, Nav Prabhat Rayal.
 
@@ -8,8 +10,8 @@ Team: Muhammad Sudais Akbar, Shadu Mady, Ayesha Ateeq Burney, Nav Prabhat Rayal.
 
 | Folder | Owner | What |
 | --- | --- | --- |
-| `src/` | shared | `columns.py` (feature and target lists), `data.py` (loaders), `evaluation.py` (scoring, CIs, test-like snapshots) |
-| `01_data_split/` | Sudais | builds the team table, herd folds, data dictionary |
+| `src/` | shared | `columns.py` (feature and target lists), `data.py` (loaders), `fpcm.py` (FPCM metric), `evaluation.py` (scoring, CIs, test-like snapshots) |
+| `01_data_split/` | Sudais | builds the team table, year split and evaluation snapshots, data dictionary |
 | `02_evaluation_baselines/` | Shadu | MEDAE/MAE, confidence intervals, baselines |
 | `03_models/` | Ayesha | linear regression, Random Forest, LightGBM, XGBoost |
 | `04_features_explain/` | Nav | EDA, feature engineering, SHAP, error analysis |
@@ -42,7 +44,7 @@ from src.data import load_train
 ## Shared rules
 
 - One row = one cow snapshot x one future period (1-10). Targets: `milk_kg`, `fat_pct`, `protein_pct`.
-- Never use cow or herd IDs as features; split by herd only (`folds.csv`).
+- Never use cow or herd IDs as raw features. Split by calving year: fit on `split == "train"` (2021-2023), score on `split == "valid"` (2024) and `eval_snapshot` rows; the 2025 test set only for the final score.
 - Use `src.columns.FEATURES`; do not pick feature columns by hand.
 - Keep column names and file formats stable so the next person's code runs on your output unchanged.
 - One folder per task, each with a short README of what you made and how to run it.
@@ -53,6 +55,10 @@ from src.data import load_train
 Details, commands and all numbers are in each step's README; this is the overview.
 
 ### 1. Data and split (`01_data_split/`)
+
+**v2 (current):** `train_long` has 12,128,280 rows (calvings 2021-2024, 202,150 lactations, 200 herds); `test_long` has 284,743 rows (calvings 2025, 41,540 lactations, one snapshot each, with targets). Validation: train 2021-2023, valid 2024, scored on `eval_snapshot` rows, which copy the test's design (one snapshot per lactation after 0, 1, 3, 6 or 9 test days, 20% each). 47 checks pass, including the partner's leakage rules. Details: `01_data_split/README.md`.
+
+**v1 (used for the results below):**
 
 The provider's features (one row per cow snapshot: calving day or a test day) are joined to the targets (one row per lactation x future period). Only periods that have not ended at the snapshot are kept, so the table holds exactly what can be predicted at that moment: **7,677,097 rows** (snapshot x period, 1-10) from 199 training herds, with `milk_kg`, `fat_pct` and `protein_pct` on every row. The test table (102,319 rows, 50 herds) matches `sample_submission.csv` row for row.
 

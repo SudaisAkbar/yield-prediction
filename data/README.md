@@ -1,16 +1,16 @@
 # data/
 
-Not in git. Download these files from the course Drive folder "Yield Prediction ML" into this folder, with exactly these names:
+Not in git. Download these files from the partner's Drive folder into this folder, with exactly these names (data v2, shared 10 Nov 2026):
 
 | File | Size |
 | --- | --- |
-| `train_features.parquet` | 55.4 MB |
-| `train_targets.parquet` | 65.1 MB |
-| `test_features.parquet` | 4.4 MB |
-| `sample_submission.csv` | 1.9 MB |
+| `train_features_v2.parquet` | 87.0 MB |
+| `train_targets_v2.parquet` | 101.3 MB |
+| `test_features_v2.parquet` | 11.6 MB |
+| `test_targets_v2.parquet` | 7.9 MB |
 | `columns.csv` | 6 KB |
-| `train.csv.gz` | 108.8 MB (only needed for one check in `check_dataset.py`) |
+| `train_v2.csv.gz` | 171.9 MB (only needed for one check in `check_dataset.py`) |
 
-If the browser saves a file as `sample_submission (1).csv`, rename it.
+If the browser saves a file as `train_features_v2 (1).parquet`, rename it. The v1 files (no `_v2`) are no longer used.
 
 Then run `python 01_data_split/build_dataset.py` from the repo root. It writes `data/processed/train_long.parquet` and `data/processed/test_long.parquet`.

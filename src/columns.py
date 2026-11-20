@@ -11,8 +11,9 @@ Rules:
   only for evaluation filters.
 """
 
-# Identifiers: for joining and for the herd split only. Never features
-# (the test herds are new, so an ID cannot generalise).
+# Identifiers: for joining and grouping only. Never raw features.
+# (Data v2: train and test share the same 200 herds, so herd-level features computed from
+# earlier lactations are allowed; the raw herd_id number is still not a feature.)
 IDS = ["id", "lact_id", "herd_id"]
 
 # Calendar dates: kept for reference and for feature engineering, never raw features.
@@ -23,7 +24,14 @@ TARGETS = ["milk_kg", "fat_pct", "protein_pct"]
 
 # Known only after the period has ended (from the provider's targets file).
 # Useful for evaluation (e.g. how much of a target was extrapolated); NEVER features.
+# Train only: the provider's test targets file does not have them.
 REFERENCE = ["days_extrapolated", "fat_pct_known", "protein_pct_known", "lactation_status"]
+
+# Split information, added by 01_data_split/build_dataset.py. Never features.
+#   calving_year:   2021-2024 in train, 2025 in test (the provider splits by calving year)
+#   eval_snapshot:  True on the one snapshot per lactation chosen like the test set's
+#                   (0, 1, 3, 6 or 9 test days observed, 20% each). Score on these rows.
+SPLIT_INFO = ["calving_year", "eval_snapshot"]
 
 # Categorical features (pandas 'category' dtype with the same categories in train and test).
 CATEGORICAL = ["breed", "calving_season", "lactation_stage"]
@@ -71,4 +79,4 @@ SUBMISSION_NAMES = {
 # information that duplicates the targets.
 DROPPED_LEAKS = ["cum_milk_kg", "cum_fat_kg", "cum_protein_kg", "interval_end_date"]
 
-assert not set(FEATURES) & set(IDS + DATES + TARGETS + REFERENCE + DROPPED_LEAKS)
+assert not set(FEATURES) & set(IDS + DATES + TARGETS + REFERENCE + DROPPED_LEAKS + SPLIT_INFO)

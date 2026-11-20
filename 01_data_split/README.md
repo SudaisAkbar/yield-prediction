@@ -81,7 +81,22 @@ The provider's test set has one snapshot per lactation, taken after **0, 1, 3, 6
 
 ## Things the next people need to know
 
-1. **Your code that uses `fold` or `folds.csv` breaks on purpose.** Replace the 5-fold loop with one fit on `split == "train"` and scoring on `split == "valid"` & `eval_snapshot`.
+1. **Your code that uses `fold` or `folds.csv` breaks on purpose.** Replace the 5-fold loop with one fit on `split == "train"` and scoring on `split == "valid"` & `eval_snapshot`. The files that still use folds (the unit tests in `tests/` pass unchanged):
+
+   | File | Owner | Change |
+   | --- | --- | --- |
+   | `src/evaluation.py` | Shadu | `test_like_snapshots()` is no longer needed: score on `eval_snapshot` rows instead. Add FPCM MEDAE (`src.fpcm.fpcm_medae`) to `evaluate()` |
+   | `02_evaluation_baselines/baselines.py`, `run_baselines.py` | Shadu | `fit()` on `split == "train"`, `predict()` on `split == "valid"`, no fold loop |
+   | `03_models/train_models.ipynb` | Ayesha | `out_of_fold()` / `*_fold()` become one fit on train and one prediction on valid |
+   | `04_features_explain/03_feature_test.ipynb` | Nav | `xgb_out_of_fold()` the same way |
+
+   ```python
+   from src.data import load_train
+   from src.columns import FEATURES, TARGETS
+   df = load_train(columns=FEATURES + TARGETS + ["dim"])
+   tr = df[df.split == "train"]                      # fit here (2021-2023)
+   va = df[(df.split == "valid") & df.eval_snapshot] # score here (2024, test-like)
+   ```
 2. **Herds are shared now.** All 200 herds are in train and test, and 27,478 test cows also have an earlier lactation in train. Herd-level features from earlier years are now allowed and probably useful (e.g. the herd's mean milk in the previous year). The raw `herd_id` number is still not a feature.
 3. **Milk rises every year:** mean target 32.4 (2021), 33.2, 35.1, 36.2 (2024), 36.6 kg/day (2025 test). A model trained on old years tends to predict too low; the 2024 validation shows this, a random split would hide it.
 4. **Size.** 12.1 M rows (v1: 7.7 M). The full table needs about 3 GB of RAM; use `columns=` or `herd_fraction=` on 8 GB laptops.

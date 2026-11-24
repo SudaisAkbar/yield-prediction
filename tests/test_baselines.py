@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 
 import baselines as bl
+import run_baselines as rb
 
 nan = np.nan
 
@@ -98,6 +99,32 @@ def test_predict_registry():
         p = bl.predict(name, ROWS, params)
         assert list(p.columns) == ["milk_kg", "fat_pct", "protein_pct"]
         assert p.index.equals(ROWS.index)
+
+
+def year_split_table():
+    """ROWS as training years (milk + 100) plus the 'nothing known' cow (row 5) as valid."""
+    train = ROWS.assign(milk_kg=ROWS["milk_kg"] + 100, split="train", eval_snapshot=True)
+    valid = ROWS.loc[[5, 5]].assign(split="valid", eval_snapshot=[True, False])
+    return pd.concat([train, valid], ignore_index=True).assign(herd_id=1)
+
+
+def test_score_baselines_fits_on_train_scores_valid_eval_rows():
+    res = rb.score_baselines(year_split_table(), ci=False)
+    comb = res[(res["baseline"] == "combined") & (res["subset"] == "all")].set_index("target")
+    # Only the one valid eval_snapshot row is scored ...
+    assert (comb["n"] == 1).all()
+    # ... and its fallback comes from the training rows: median of 128, 126, 141, 134, 131, 133
+    assert close(comb.loc["milk_kg", "mae"], abs(33.0 - 132.0))
+
+
+def test_score_baselines_fpcm_first_and_coverage():
+    res = rb.score_baselines(year_split_table(), ci=False)
+    comb = res[(res["baseline"] == "combined") & (res["subset"] == "all")]
+    assert list(comb["target"]) == ["fpcm", "milk_kg", "fat_pct", "protein_pct"]
+    assert (comb["coverage"] == 1.0).all()
+    # last_test_day has no value on a calving-day row, so it scores nothing here
+    assert res[res["baseline"] == "last_test_day"].empty
+    assert list(res.columns) == rb.SCORE_COLUMNS
 
 
 if __name__ == "__main__":

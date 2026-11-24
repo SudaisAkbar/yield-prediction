@@ -1,6 +1,6 @@
 """Small checks of src/evaluation.py on made-up numbers.
 
-Run from the repo root:  python tests/test_evaluation.py   (or: python -m pytest tests)
+Run from the repo root:  python -m pytest tests   (or: python tests/test_evaluation.py)
 """
 import sys
 from pathlib import Path
@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 
 from src.evaluation import _weighted_median, evaluate, herd_bootstrap_ci
-from src.evaluation import test_like_snapshots as pick_test_like  # renamed so pytest won't collect it
+from src.fpcm import fpcm_medae
 
 
 def make_meta(n=4):
@@ -59,6 +59,44 @@ def test_missing_target_skipped_and_missing_pred_rejected():
         raise AssertionError("a missing prediction should raise")
 
 
+# With fat 4.0 % and protein 3.5 %, FPCM = milk x (0.337 + 0.116 x 4.0 + 0.06 x 3.5) = milk x 1.011
+FPCM_TRUE = pd.DataFrame({"milk_kg": [30.0, 30.0, 30.0, 30.0], "fat_pct": [4.0] * 4,
+                          "protein_pct": [3.5] * 4})
+FPCM_PRED = FPCM_TRUE.assign(milk_kg=[30.0, 31.0, 32.0, 36.0])  # milk off by 0, 1, 2, 6
+
+
+def test_fpcm_added_first():
+    res = evaluate(FPCM_TRUE, FPCM_PRED, make_meta(), breakdowns=False)
+    assert list(res["target"]) == ["fpcm", "milk_kg", "fat_pct", "protein_pct"]
+    fp = res.iloc[0]                                  # FPCM errors 0, 1.011, 2.022, 6.066
+    assert np.isclose(fp["medae"], 1.5165) and np.isclose(fp["mae"], 2.27475)
+
+
+def test_fpcm_matches_fpcm_medae():
+    rng = np.random.default_rng(0)
+    y_true = pd.DataFrame({"milk_kg": rng.uniform(10, 50, 200), "fat_pct": rng.uniform(3, 5, 200),
+                           "protein_pct": rng.uniform(3, 4, 200)})
+    y_pred = y_true + rng.normal(0, 0.5, size=y_true.shape)
+    y_true.loc[[3, 7], "fat_pct"] = np.nan            # missing fat target -> row skipped for FPCM
+    meta = pd.DataFrame({"herd_id": 1, "is_calving_day": 0, "parity": 1, "period": 1},
+                        index=y_true.index)
+    res = evaluate(y_true, y_pred, meta, breakdowns=False).set_index("target")
+    assert res.loc["fpcm", "n"] == 198
+    assert np.isclose(res.loc["fpcm", "medae"], fpcm_medae(y_true, y_pred))
+
+
+def test_no_fpcm_without_all_three_targets():
+    res = evaluate(FPCM_TRUE[["milk_kg", "fat_pct"]], FPCM_PRED[["milk_kg", "fat_pct"]],
+                   make_meta(), breakdowns=False)
+    assert "fpcm" not in set(res["target"])
+
+
+def test_fpcm_ci():
+    res = evaluate(FPCM_TRUE, FPCM_PRED, make_meta(), breakdowns=False, ci=True, n_boot=200)
+    fp = res.iloc[0]
+    assert fp["ci_low"] <= fp["medae"] <= fp["ci_high"]
+
+
 def test_weighted_median():
     values = np.array([1.0, 2.0, 3.0, 10.0])
     for w in ([1, 1, 1, 1], [2, 0, 1, 3], [0, 0, 0, 5], [3, 1, 0, 0]):
@@ -75,21 +113,6 @@ def test_bootstrap_ci():
 
     same = np.ones(len(herd))  # every herd identical -> no uncertainty
     assert herd_bootstrap_ci(same, herd, n_boot=50) == (1.0, 1.0)
-
-
-def test_test_like_snapshots():
-    # 400 lactations with snapshots every 30 days; test snapshots are mostly calving days.
-    lact = np.repeat(np.arange(400), 10)
-    dim = np.tile(np.arange(0, 300, 30), 400)
-    train = pd.DataFrame({"lact_id": lact, "dim": dim}).loc[lambda d: d.index.repeat(2)]
-    test = pd.DataFrame({"lact_id": np.arange(1000), "dim": [0] * 500 + [100] * 500})
-    sub = pick_test_like(train, test)
-    per_lact = sub.drop_duplicates(["lact_id", "dim"]).groupby("lact_id").size()
-    assert (per_lact == 1).all()                      # one snapshot per lactation
-    assert len(sub) == 2 * len(per_lact)              # all rows of that snapshot kept
-    snap_dims = sub.drop_duplicates("lact_id")["dim"]
-    assert set(snap_dims) <= {0, 120}                 # only bins that exist in test (91-120 holds 100)
-    assert 0.4 < (snap_dims == 0).mean() < 0.6        # ~50% calving day, as in test
 
 
 if __name__ == "__main__":

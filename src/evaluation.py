@@ -1,34 +1,38 @@
-"""Evaluation for the whole team: MEDAE/MAE per target, breakdowns, herd-bootstrap CIs.
+"""Evaluation for the whole team: FPCM and per-target MEDAE/MAE, breakdowns, herd-bootstrap CIs.
 
-    from src.evaluation import evaluate, test_like_snapshots
+    from src.data import load_train
+    from src.evaluation import evaluate
     from src.columns import TARGETS
 
-    scores = evaluate(df[TARGETS], preds, df)            # preds: DataFrame with the same target columns
-    scores = evaluate(df[TARGETS], preds, df, ci=True)   # + 95% CI by resampling herds
+    df = load_train()
+    va = df[(df.split == "valid") & df.eval_snapshot]   # score only on these rows (2024, test-like)
+    scores = evaluate(va[TARGETS], pred, va)            # pred: DataFrame with TARGETS, index = va.index
+    scores = evaluate(va[TARGETS], pred, va, ci=True)   # + 95% CI by resampling herds
 
 `meta` only needs the columns in META_COLUMNS (any extra columns are ignored), so passing
 the whole table is fine.
 
 Result: one row per (target, subset) with the columns in RESULT_COLUMNS.
+Targets: fpcm (the partner's main score, see src/fpcm.py) when all three targets are given,
+then milk_kg, fat_pct, protein_pct.
 Subsets: all, calving_day, later, first_lact, older, period_1 ... period_10.
 
 Rules:
-- Rows with a missing target (476 fat_pct, 362 protein_pct) are skipped.
+- Rows with a missing target are skipped (for fpcm: a missing fat or protein target).
 - A missing prediction where the target is known is an error: fill it, or evaluate on a
   subset (e.g. only later snapshots for a "last test day" baseline).
-- The test set's snapshots are earlier in the lactation than the training snapshots.
-  Score on test_like_snapshots(train, test) for numbers comparable to the test result.
+- Score on eval_snapshot rows: one snapshot per lactation, picked like the test set. Scores
+  on all rows look better than the test result.
 """
 import numpy as np
 import pandas as pd
 
 from src.columns import TARGETS
+from src.fpcm import fpcm
 
 META_COLUMNS = ["herd_id", "is_calving_day", "parity", "period"]
 RESULT_COLUMNS = ["target", "subset", "n", "medae", "mae", "ci_low", "ci_high"]
-
-# Days-in-milk bins for test_like_snapshots: calving day on its own, then 30-day bins.
-DIM_BINS = [-0.5, 0.5] + list(np.arange(30.5, 331, 30))
+FPCM = "fpcm"
 
 
 def subset_masks(meta):
@@ -83,14 +87,14 @@ def herd_bootstrap_ci(abs_err, herd, n_boot=1000, seed=42, level=0.95):
 
 def evaluate(y_true, y_pred, meta, targets=None, breakdowns=True, ci=False, n_boot=1000,
              seed=42, level=0.95):
-    """MEDAE and MAE per target and subset.
+    """MEDAE and MAE of FPCM and of each target, per subset.
 
     y_true:     DataFrame with target columns (e.g. df[TARGETS], or just df[["milk_kg"]]).
     y_pred:     DataFrame with the same target columns, or an array in the same column order.
     meta:       DataFrame with META_COLUMNS, same rows in the same order.
     breakdowns: False -> only the 'all' subset.
-    ci:         True -> add a `level` CI of MEDAE by resampling herds (slow on the full table;
-                about a minute per target and subset at 7.7 M rows and n_boot=1000).
+    ci:         True -> add a `level` CI of MEDAE by resampling herds.
+    FPCM is added (as the first target) when milk_kg, fat_pct and protein_pct are all given.
     """
     if targets is None:
         targets = [t for t in TARGETS if t in y_true.columns]
@@ -104,19 +108,23 @@ def evaluate(y_true, y_pred, meta, targets=None, breakdowns=True, ci=False, n_bo
     if missing:
         raise ValueError(f"meta is missing columns: {missing}")
 
+    truth = {t: y_true[t].to_numpy(dtype=float) for t in targets}
+    pred = {t: y_pred[t].to_numpy(dtype=float) for t in targets}
+    if all(t in targets for t in TARGETS):
+        truth = {FPCM: fpcm(*(truth[t] for t in TARGETS)), **truth}
+        pred = {FPCM: fpcm(*(pred[t] for t in TARGETS)), **pred}
+
     masks = subset_masks(meta) if breakdowns else {"all": np.ones(len(meta), dtype=bool)}
     herd = meta["herd_id"].to_numpy() if ci else None
 
     rows = []
-    for t in targets:
-        truth = y_true[t].to_numpy(dtype=float)
-        pred = y_pred[t].to_numpy(dtype=float)
-        known = ~np.isnan(truth)
-        n_bad = int(np.isnan(pred[known]).sum())
+    for t in truth:
+        known = ~np.isnan(truth[t])
+        n_bad = int(np.isnan(pred[t][known]).sum())
         if n_bad:
             raise ValueError(f"{t}: {n_bad} predictions are missing where the target is known. "
                              "Fill them or evaluate on a subset.")
-        abs_err = np.abs(truth - pred)
+        abs_err = np.abs(truth[t] - pred[t])
         for name, mask in masks.items():
             m = mask & known
             n = int(m.sum())
@@ -129,40 +137,3 @@ def evaluate(y_true, y_pred, meta, targets=None, breakdowns=True, ci=False, n_bo
                                                     level=level)
             rows.append([t, name, n, float(np.median(err)), float(err.mean()), ci_low, ci_high])
     return pd.DataFrame(rows, columns=RESULT_COLUMNS)
-
-
-def test_like_snapshots(train, test, bins=DIM_BINS, seed=42):
-    """Rows of `train` for one snapshot per lactation, matched to the test set's DIM distribution.
-
-    Test snapshots are earlier than train snapshots (calving day 20% vs 10%, median DIM 82 vs
-    127), so scores on all training rows look better than the test result. Each training
-    snapshot gets weight test_share(bin) / train_share(bin), and one snapshot per lactation is
-    drawn with probability proportional to its weight. All future periods of the chosen
-    snapshot are kept, as in the test set.
-
-    train: needs lact_id and dim (e.g. load_train() or a fold of it).
-    test:  needs lact_id and dim (e.g. load_test(columns=["lact_id", "dim"])).
-    """
-    test_snaps = test[["lact_id", "dim"]].drop_duplicates("lact_id")
-    snaps = train[["lact_id", "dim"]].drop_duplicates().reset_index(drop=True)
-    n_bins = len(bins) - 1
-    test_bin = pd.cut(test_snaps["dim"], bins, labels=False)
-    train_bin = pd.cut(snaps["dim"], bins, labels=False)
-    if test_bin.isna().any() or train_bin.isna().any():
-        raise ValueError("Some dim values fall outside `bins`.")
-    test_share = np.bincount(test_bin.astype(int), minlength=n_bins) / len(test_bin)
-    train_share = np.bincount(train_bin.astype(int), minlength=n_bins) / len(train_bin)
-    ratio = np.divide(test_share, train_share, out=np.zeros(n_bins), where=train_share > 0)
-    weight = ratio[train_bin.astype(int).to_numpy()]
-
-    # Weighted draw of one snapshot per lactation: the smallest Exp(1) / weight wins with
-    # probability proportional to weight.
-    rng = np.random.default_rng(seed)
-    with np.errstate(divide="ignore"):
-        snaps["_key"] = rng.exponential(size=len(snaps)) / weight
-    chosen = snaps.loc[snaps.groupby("lact_id")["_key"].idxmin()]
-    chosen = chosen[np.isfinite(chosen["_key"])]
-
-    keep = pd.MultiIndex.from_frame(train[["lact_id", "dim"]]).isin(
-        pd.MultiIndex.from_frame(chosen[["lact_id", "dim"]]))
-    return train[keep]

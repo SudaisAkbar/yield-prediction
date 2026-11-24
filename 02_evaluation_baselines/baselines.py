@@ -8,18 +8,18 @@
                         (herd average if the previous lactation is missing)
     combined            A where the cow has a test-day value, else B
     combined_scaled     like combined, but B is multiplied by a factor per
-                        (first lactation yes/no, period) learned on the training folds, which
+                        (first lactation yes/no, period) learned on the training years, which
                         corrects for the lactation curve and for heifers producing less than the
                         herd average
 
 Every function takes the team table (or part of it) and returns a DataFrame with the TARGETS
 columns and the same index. NaN means the baseline has no value for that row.
 `fit(train)` learns the scale factors and a fallback (training median per target) used by the
-combined baselines, so they predict every row. Fit only on the training folds.
+combined baselines, so they predict every row. Fit only on split == "train" (2021-2023).
 
     from baselines import fit, predict
-    params = fit(train[train.fold != k])
-    pred = predict("combined", train[train.fold == k], params)
+    params = fit(df[df.split == "train"])
+    pred = predict("combined", df[(df.split == "valid") & df.eval_snapshot], params)
 """
 import sys
 from pathlib import Path

@@ -127,7 +127,7 @@ def fit(train):
     return {"factors": factors, "fallback": train[TARGETS].median()}
 
 
-# name -> (function, needs params). The ones that need params are fitted per fold.
+# name -> (function, needs params). The ones that need params use fit() on the training years.
 BASELINES = {
     "last_test_day": (last_test_day, False),
     "herd_average": (herd_average, False),

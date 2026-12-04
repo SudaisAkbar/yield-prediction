@@ -2,7 +2,7 @@
 
 Machine learning project with EPJ (Estonian milk recording). For each cow, predict the mean daily milk yield (kg/day), fat % and protein % of every future ~30-day period of her 305-day lactation, from the day she calves and again after each test day. Metric: median absolute error (MEDAE) of FPCM (fat-protein corrected milk, which combines the three targets), plus MEDAE per target.
 
-> **Data v2 (since 20 Nov 2026).** The partner changed the split to calving year: train = calvings 2021-2024, test = calvings 2025 (with targets), same 200 herds. `01_data_split/` is rebuilt for v2: validation is now train on 2021-2023, score on 2024 (see `01_data_split/README.md`). The results in sections 2-5 below are still the **v1** results (herd folds) and are being redone on v2.
+> **Data v2 (since 20 Nov 2026).** The partner changed the split to calving year: train = calvings 2021-2024, test = calvings 2025 (with targets), same 200 herds. `01_data_split/` is rebuilt for v2: validation is now train on 2021-2023, score on 2024 (see `01_data_split/README.md`). Sections 3-4 (models) are redone on v2; sections 2 and 5 are still the **v1** results (herd folds) and are being redone on v2.
 
 Team: Muhammad Sudais Akbar, Shadu Mady, Ayesha Ateeq Burney, Nav Prabhat Rayal.
 
@@ -84,35 +84,36 @@ The provider's features (one row per cow snapshot: calving day or a test day) ar
 
 ### 3. Models (`03_models/`)
 
-Eight models, one estimator per target, trained on the 5 herd folds with fixed settings (no hyperparameter search) and scored out-of-fold with the same `evaluate()` and test-like rows as the baselines:
+Data v2: every model is fitted once on calvings 2021-2023 and scored on the 2024 calvings' `eval_snapshot` rows (350,443 rows) with the same `evaluate()` as the baselines. One estimator per target. Details, settings and how to retrain: `03_models/README.md`.
 
 | Model | What | Why |
 | --- | --- | --- |
-| `linear` | least squares; numeric features median-imputed and standardised, categoricals one-hot (all fitted on the training folds) | the simplest learned model: checks the pipeline end to end and shows how much a straight-line combination of the features already gains over the rules |
-| `random_forest` | bagged trees (80 trees, depth 12; XGBoost's random forest mode on GPU) | a robust non-linear ensemble that needs little tuning; the bagging reference for the boosted models |
-| `lgbm_l2`, `lgbm_l1`, `lgbm_huber` | LightGBM gradient boosting, 300 rounds | gradient-boosted trees are the strongest standard method for large tabular data: they model interactions (e.g. parity x period), handle missing values natively (calving-day rows have no test-day values) and categorical columns directly, and scale to 7.7 M rows |
-| `xgb_l2`, `xgb_l1`, `xgb_huber` | XGBoost gradient boosting, 500 rounds, on GPU | the same family in a second library, to check that the result does not depend on one implementation |
+| `linear` | least squares; numeric features median-imputed and standardised, categoricals one-hot | the simplest learned model: checks the pipeline end to end |
+| `lgbm_l1`, `lgbm_huber` | LightGBM gradient boosting, 300 rounds | gradient-boosted trees are the strongest standard method for large tabular data: interactions (e.g. parity x period), missing values (calving-day rows) and categoricals handled natively |
+| `xgb_l1` | XGBoost gradient boosting, 500 rounds | the same family in a second library |
+| `best` | `lgbm_l1` tuned on 2024: learning rate 0.05, 127 leaves, min 200 rows per leaf, rounds by early stopping (milk 1735, fat 1073, protein 2067) | the hand-over model for step 4 |
+| `best_xgb` | `xgb_l1` tuned the same way: learning rate 0.05, depth 8, rounds by early stopping (milk 1344, fat 1075, protein 1930) | checks that tuned LightGBM is not beaten by tuned XGBoost |
 
-**Why three losses.** The metric is a *median* absolute error. **L1** (absolute error) fits the conditional median, so it is aimed directly at MEDAE; **L2** (squared error) fits the mean and is the standard choice; **Huber** is squared for small errors and absolute for large ones, so outliers (real zero-milk days, unusual cows) pull it less than L2. Huber's threshold is set per target to about the baseline's error (milk 4.5, fat 0.4, protein 0.17), because one threshold on milk's scale would make it behave like L2 for fat and protein.
+**Why L1 and Huber.** The metric is a *median* absolute error. **L1** fits the conditional median, so it aims directly at MEDAE (on v1 it beat L2 in both libraries, so L2 was dropped). **Huber** is squared for small errors and absolute for large ones; its threshold is set per target to about the baseline's error (milk 4.5, fat 0.4, protein 0.17).
 
 ### 4. Results
 
-Test-like MEDAE, out-of-fold on all 199 herds (95% CI by resampling herds); full table: `03_models/results/model_scores.csv`.
+MEDAE on the 2024 `eval_snapshot` rows (95% CI by resampling herds); full table: `03_models/results/model_scores.csv`.
 
-| Model | milk_kg | fat_pct | protein_pct | vs `combined_scaled` (milk / fat / protein) |
-| --- | --- | --- | --- | --- |
-| **xgb_l1** | **3.101** (3.023-3.184) | **0.297** (0.287-0.308) | **0.116** (0.114-0.119) | -30.5% / -23.7% / -31.8% |
-| lgbm_l1 | 3.119 | 0.298 | 0.117 | -30.1% / -23.7% / -31.5% |
-| lgbm_huber | 3.134 | 0.302 | 0.119 | -29.8% / -22.7% / -30.4% |
-| xgb_l2 | 3.154 | 0.303 | 0.118 | -29.3% / -22.3% / -30.5% |
-| xgb_huber | 3.169 | 0.298 | 0.117 | -29.0% / -23.5% / -31.6% |
-| lgbm_l2 | 3.178 | 0.306 | 0.120 | -28.8% / -21.5% / -29.9% |
-| random_forest | 3.239 | 0.321 | 0.132 | -27.4% / -17.6% / -22.8% |
-| linear | 4.151 | 0.357 | 0.149 | -6.9% / -8.3% / -12.5% |
+| Model | FPCM | milk_kg | fat_pct | protein_pct | FPCM vs `combined_scaled` |
+| --- | --- | --- | --- | --- | --- |
+| **best** | **2.895** (2.808-2.989) | **3.023** | **0.288** | **0.110** | -26.8% |
+| best_xgb | 2.896 (2.813-2.982) | 3.017 | 0.289 | 0.110 | -26.8% |
+| xgb_l1 | 2.906 (2.820-2.998) | 3.030 | 0.289 | 0.111 | -26.5% |
+| lgbm_l1 | 2.927 | 3.053 | 0.290 | 0.112 | -26.0% |
+| lgbm_huber | 2.947 | 3.074 | 0.293 | 0.114 | -25.5% |
+| linear | 3.796 | 4.147 | 0.351 | 0.145 | -4.0% |
+| `combined_scaled` | 3.956 | 4.338 | 0.379 | 0.162 | |
 
-- Every boosted model and the random forest beat the -10% goal on all three targets by a wide margin; the linear model only reaches it for protein.
-- L1 beats L2 in both libraries, as expected for a median-based metric. The top models' CIs overlap, so `xgb_l1`, `lgbm_l1` and the Huber models are statistically close; the clear gaps are boosting vs random forest vs linear.
-- Calving day stays the hard case: milk MEDAE 4.30 for `xgb_l1` (baseline 4.97) vs 2.64 on later snapshots (baseline 4.17).
+- Every tree model beats the -10% goal on all four scores (FPCM < 3.560). The top models' CIs overlap; tuning gained about 1%, and `best`'s 2024 score is slightly optimistic because it was tuned on the same rows.
+- **Tuned LightGBM vs tuned XGBoost:** the two best untuned models were both tuned. They tie on FPCM (2.895 vs 2.896; paired herd-bootstrap CI of the difference -0.010 to +0.014), and no target differs in practice (fat: LightGBM better by 0.001). LightGBM is kept because it is lowest on FPCM and trains twice as fast (`03_models/README.md`, section 3).
+- Calving day stays the hard case: FPCM 3.82 for `best` (baseline 4.51) vs 2.54 on later snapshots (baseline 3.67). A separate calving-day model did not help (FPCM 2.895, same as `best`).
+- Milk rises every year; `best` predicts 2024 milk slightly too low (median -0.25 kg/day, up to -0.5 kg/day in period 10).
 
 ### 5. Features (`04_features_explain/`)
 

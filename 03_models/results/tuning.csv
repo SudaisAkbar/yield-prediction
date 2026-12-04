@@ -1,0 +1,6 @@
+model,params,medae_fpcm,medae_milk_kg,medae_fat_pct,medae_protein_pct,rounds_milk_kg,rounds_fat_pct,rounds_protein_pct,minutes
+lgbm_l1,"{""learning_rate"": 0.05, ""min_data_in_leaf"": 100, ""num_leaves"": 63}",2.90206,3.02238,0.287993,0.110412,2242,1281,2709,55.4
+lgbm_l1,"{""learning_rate"": 0.05, ""min_data_in_leaf"": 200, ""num_leaves"": 127}",2.89483,3.02341,0.287721,0.110298,1735,1073,2067,45.7
+lgbm_l1,"{""learning_rate"": 0.05, ""min_data_in_leaf"": 200, ""num_leaves"": 255}",2.89662,3.02158,0.287858,0.110528,1033,663,1232,30.2
+xgb_l1,"{""learning_rate"": 0.05, ""max_depth"": 8, ""min_child_weight"": 20}",2.89615,3.01679,0.288908,0.110125,1344,1075,1930,99
+xgb_l1,"{""learning_rate"": 0.05, ""max_depth"": 10, ""min_child_weight"": 50}",2.89637,3.01861,0.288001,0.11007,673,550,1074,89.4

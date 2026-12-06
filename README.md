@@ -130,15 +130,17 @@ MEDAE on the 2024 `eval_snapshot` rows (95% CI by resampling herds); full table:
 
 To use them in a model, call `add_features()` and train on `src.features.MODEL_FEATURES` instead of `FEATURES`. `FEATURES` itself is unchanged (details in `04_features_explain/README.md`).
 
-**Result.** The two best models from section 3, `lgbm_l1` and `xgb_l1`, retrained with the same settings and the new features on the same folds, and scored on the same test-like rows:
+**Result.** `best` from section 4, retrained with the same settings and the new features (fit on 2021-2023), and scored on the same 2024 `eval_snapshot` rows. MEDAE, 95% herd CI in brackets:
 
-| Model | milk_kg | fat_pct | protein_pct |
-| --- | --- | --- | --- |
-| `lgbm_l1` | 3.119 | 0.298 | 0.117 |
-| `lgbm_l1` + new features | 3.089 (3.013-3.167) | 0.293 (0.283-0.303) | 0.115 (0.113-0.118) |
-| `xgb_l1` | 3.101 | 0.297 | 0.116 |
-| `xgb_l1` + new features | **3.060** (2.978-3.135) | **0.291** (0.281-0.300) | **0.115** (0.113-0.117) |
+| Model | FPCM | milk_kg | fat_pct | protein_pct |
+| --- | --- | --- | --- | --- |
+| `best` | 2.895 (2.808-2.989) | 3.023 | 0.288 | 0.110 |
+| `best` + new features | **2.866** (2.775-2.955) | **2.986** | **0.283** | **0.109** |
 
-- With the new features, `xgb_l1` is the best model for milk and fat, and ties `lgbm_l1` on protein. Both models improve by about 1 to 2% on every target.
-- The gain comes from later snapshots (milk -1.7% for `lgbm_l1`, -2.5% for `xgb_l1`). The calving day does not change, because the new features need test days.
-- The gain is small and the 95% CIs overlap, but it points the same way for both models and all three targets.
+- The new features improve every target by 1.0 to 1.7%.
+- The gain comes from later snapshots (FPCM -2.2%, fat -3.5%). The calving day does not change, because the new features need test days.
+- The gain is small and the 95% CIs overlap, but it points the same way for every target and subset, and on a 10% herd sample where both models were trained on the same computer.
+
+**What drives the model (SHAP, `04_shap.ipynb`).** On later snapshots the last test-day value of each target is the most important input; on the calving day the previous lactation's 305-day milk is. The lactation stage (`period`, `days_to_period_mid`, `dim`) is in the top 8 for every target. Each new change feature ranks 7th-9th for its own target on later snapshots (details in `04_features_explain/README.md`).
+
+**Where it goes wrong (`05_errors.ipynb`).** FPCM MEDAE falls from 3.82 kg/day on the calving day to 0.79 after 9 test days. The model predicts too low, more so further ahead (FPCM bias down to -0.5 kg/day in the last periods), which matches the yearly rise in milk. Older cows are harder (2.44 kg/day in first lactation, 3.34 from the fourth). Herds range from 0.9 to 6.2 kg/day, and the hardest herds are mostly predicted too low.

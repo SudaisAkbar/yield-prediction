@@ -18,6 +18,7 @@ venv/
 # and the LightGBM CUDA build from Colab
 03_models/results/folds/
 03_models/results/sample/
+04_features_explain/results/models/
 *.tmp
 wheels/
 

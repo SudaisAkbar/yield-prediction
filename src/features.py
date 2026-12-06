@@ -7,7 +7,7 @@
 
 `snapshots` must hold every snapshot of each lactation up to the one being predicted:
 - train: the team table itself (load_train), all its snapshots are there.
-- test: the provider's data/test_features.parquet. test_long keeps only the last snapshot of
+- test: the provider's data/test_features_v2.parquet. test_long keeps only the last snapshot of
   each lactation, so the test day before it is missing there.
 
 To train with the new features, use MODEL_FEATURES and MODEL_CATEGORICAL instead of
@@ -72,7 +72,7 @@ def add_features(df, history):
     n_missing = int((~rows.isin(keys)).sum())
     if n_missing:
         raise ValueError(f"{n_missing} rows have no snapshot in `history`. "
-                         "Build it from all snapshots (for test: data/test_features.parquet).")
+                         "Build it from all snapshots (for test: data/test_features_v2.parquet).")
 
     changes = history.set_index(keys).drop(columns=["lact_id", "dim"]).reindex(rows)
     out = df.copy()

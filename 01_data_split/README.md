@@ -101,5 +101,5 @@ The provider's test set has one snapshot per lactation, taken after **0, 1, 3, 6
 3. **Milk rises every year:** mean target 32.4 (2021), 33.2, 35.1, 36.2 (2024), 36.6 kg/day (2025 test). A model trained on old years tends to predict too low; the 2024 validation shows this, a random split would hide it.
 4. **Size.** 12.1 M rows (v1: 7.7 M). The full table needs about 3 GB of RAM; use `columns=` or `herd_fraction=` on 8 GB laptops.
 5. **Missing targets.** 1,095 `fat_pct` and 849 `protein_pct` in train, 18 each in test. Skip them when scoring (`fpcm_medae` does).
-6. **FPCM coefficients** in `src/fpcm.py` (0.337 + 0.116 x fat% + 0.06 x protein%, CVB/CRV) still need to be confirmed against the partner's slides.
+6. **FPCM coefficients** in `src/fpcm.py` follow the partner's slides (CRV, slide 10; Gislon et al. 2020): milk x (0.2534 + 0.1226 x fat% + 0.0776 x protein%). Until 6 Dec 2026 the code used the CVB formula (0.337 + 0.116 x fat% + 0.06 x protein%).
 7. The provider's `columns.csv` missing shares are off for some columns (e.g. `spav`). Use `data_dictionary.md`.

@@ -3,11 +3,18 @@
 Models on data v2: fit on calvings 2021-2023 (`split == "train"`), score on the 2024 calvings'
 `eval_snapshot` rows (350,443 rows), with the same `src.evaluation.evaluate()` as the baselines.
 
-**Best model: `best` = LightGBM, L1 loss, tuned** (settings below). FPCM MEDAE **2.895 kg/day**
-(95% CI 2.808-2.989), 26.8% below `combined_scaled` (3.956); the goal was < 3.560.
+**Best model: `best` = LightGBM, L1 loss, tuned** (settings below). FPCM MEDAE **2.913 kg/day**
+(95% CI 2.828-3.002), 26.2% below `combined_scaled` (3.947); the goal was < 3.552.
 The two best untuned models, `xgb_l1` and `lgbm_l1`, were both tuned; tuned LightGBM came out
-level with tuned XGBoost on FPCM (2.895 vs 2.896) and is kept because it trains twice as fast
-(section 3).
+level with tuned XGBoost on FPCM (2.895 vs 2.896, old formula) and is kept because it trains
+twice as fast (section 3).
+
+**FPCM formula changed on 6 Dec 2026.** `src/fpcm.py` now uses the partner's formula (Gislon et
+al. 2020) instead of the CVB formula. `best` was retrained with the same settings and rescored
+(milk, fat and protein came out identical); its FPCM went from 2.895 to 2.913. All other FPCM
+numbers in this README and in `results/tuning.csv` (other models, tuning, sections 3 and 4) are
+still on the old formula. Milk, fat and protein numbers do not depend on it. The FPCM ties
+between `best`, `best_xgb` and `best_split` (within 0.002) were not rechecked.
 
 ## 1. Results on 2024
 
@@ -16,15 +23,18 @@ MEDAE on all 350,443 eval rows, 95% herd-bootstrap CI in brackets. Full table (e
 
 | Model | FPCM (kg/day) | Milk (kg/day) | Fat (% points) | Protein (% points) |
 | --- | --- | --- | --- | --- |
-| **`best`** (tuned `lgbm_l1`) | **2.895** (2.808-2.989) | 3.023 (2.932-3.112) | **0.288** (0.278-0.296) | 0.110 (0.108-0.113) |
+| **`best`** (tuned `lgbm_l1`) | **2.913** (2.828-3.002)* | 3.023 (2.932-3.112) | **0.288** (0.278-0.296) | 0.110 (0.108-0.113) |
 | `best_xgb` (tuned `xgb_l1`) | 2.896 (2.813-2.982) | 3.017 (2.927-3.112) | 0.289 (0.279-0.299) | 0.110 (0.108-0.113) |
 | `best_split` (calving-day model + later model) | 2.895 (2.809-3.002) | 3.015 | 0.288 | 0.110 |
 | `xgb_l1` | 2.906 (2.820-2.998) | 3.030 | 0.289 | 0.111 |
 | `lgbm_l1` | 2.927 (2.837-3.018) | 3.053 | 0.290 | 0.112 |
 | `lgbm_huber` | 2.947 (2.854-3.043) | 3.074 | 0.293 | 0.114 |
 | `linear` | 3.796 (3.691-3.901) | 4.147 | 0.351 | 0.145 |
-| `combined_scaled` (baseline) | 3.956 | 4.338 | 0.379 | 0.162 |
-| Goal (-10%) | < 3.560 | < 3.904 | < 0.341 | < 0.146 |
+| `combined_scaled` (baseline) | 3.947* | 4.338 | 0.379 | 0.162 |
+| Goal (-10%) | < 3.552* | < 3.904 | < 0.341 | < 0.146 |
+
+\* New FPCM formula. The other FPCM values in this table use the old formula (see the note at
+the top); with it, `best` was 2.895 (2.808-2.989), the baseline 3.956 and the goal < 3.560.
 
 - All tree models beat the goal on every target by 23-32%. `linear` beats the baseline but not
   the goal for FPCM, milk and fat.
@@ -38,7 +48,7 @@ Calving day vs later snapshots (`best`, MEDAE; baseline `combined_scaled` in bra
 
 | Target | Calving day | With test days |
 | --- | --- | --- |
-| FPCM | 3.819 (4.510, -15%) | 2.542 (3.668, -31%) |
+| FPCM | 3.834 (4.510, -15%) | 2.564 (3.658, -30%) |
 | Milk | 4.090 (4.835, -15%) | 2.605 (4.071, -36%) |
 | Fat | 0.357 (0.371, -4%) | 0.261 (0.384, -32%) |
 | Protein | 0.140 (0.151, -7%) | 0.098 (0.170, -42%) |

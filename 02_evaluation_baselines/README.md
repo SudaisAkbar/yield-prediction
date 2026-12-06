@@ -63,22 +63,22 @@ The combined baselines fall back to the 2021-2023 median when nothing else is kn
 
 ## Results on 2024
 
-Fit on 2021-2023, scored on the 350,443 `eval_snapshot` rows of the 2024 calvings (200 herds). MEDAE, 95% CI by resampling herds in brackets. Full table: `results/baseline_scores.csv`.
+Fit on 2021-2023, scored on the 350,443 `eval_snapshot` rows of the 2024 calvings (200 herds). MEDAE, 95% CI by resampling herds in brackets. Full table: `results/baseline_scores.csv`. FPCM uses the partner's formula from `src/fpcm.py` (Gislon et al. 2020); with the CVB formula used until 6 Dec 2026, `combined_scaled` scored 3.956.
 
 | Baseline | FPCM (kg/day) | Milk (kg/day) | Fat (% points) | Protein (% points) | Rows covered |
 | --- | --- | --- | --- | --- | --- |
-| `last_test_day` | 3.647 | 4.071 | 0.383 | 0.170 | 70% (no calving days) |
-| `herd_average` | 5.284 | 6.029 | 0.432 | 0.220 | 100% |
-| `previous_lactation` | 6.463 | 7.101 | 0.384 | 0.193 | 67% (no first lactations) |
-| `calving` | 5.532 | 6.157 | 0.389 | 0.197 | 100% |
-| `combined` | 4.274 | 4.743 | 0.385 | 0.178 | 100% |
-| **`combined_scaled`** | **3.956** (3.833-4.075) | **4.338** (4.209-4.458) | **0.379** (0.367-0.390) | **0.162** (0.159-0.165) | 100% |
+| `last_test_day` | 3.636 | 4.071 | 0.383 | 0.170 | 70% (no calving days) |
+| `herd_average` | 5.250 | 6.029 | 0.432 | 0.220 | 100% |
+| `previous_lactation` | 6.428 | 7.101 | 0.384 | 0.193 | 67% (no first lactations) |
+| `calving` | 5.505 | 6.157 | 0.389 | 0.197 | 100% |
+| `combined` | 4.260 | 4.743 | 0.385 | 0.178 | 100% |
+| **`combined_scaled`** | **3.947** (3.826-4.074) | **4.338** (4.209-4.458) | **0.379** (0.367-0.390) | **0.162** (0.159-0.165) | 100% |
 
 **`combined_scaled` is the bar.** Models must beat it by at least 10%:
 
 | Target | Best baseline | Bar for models |
 | --- | --- | --- |
-| FPCM | 3.956 kg/day | **< 3.560** |
+| FPCM | 3.947 kg/day | **< 3.552** |
 | Milk | 4.338 kg/day | < 3.904 |
 | Fat | 0.379 % points | < 0.341 |
 | Protein | 0.162 % points | < 0.146 |
@@ -89,14 +89,14 @@ Calving day vs later snapshots, `combined_scaled`:
 
 | Target | Calving day | With test days |
 | --- | --- | --- |
-| FPCM (kg/day) | 4.510 (4.361-4.648) | 3.668 (3.541-3.790) |
+| FPCM (kg/day) | 4.510 (4.359-4.673) | 3.658 (3.543-3.773) |
 | Milk (kg/day) | 4.835 (4.660-4.992) | 4.071 (3.950-4.200) |
 | Fat (% points) | 0.371 (0.358-0.383) | 0.384 (0.372-0.395) |
 | Protein (% points) | 0.151 (0.148-0.155) | 0.170 (0.166-0.173) |
 
 ## Things the next people need to know
 
-1. **Beat `combined_scaled` by at least 10% on FPCM**, on the 2024 `eval_snapshot` rows (FPCM < 3.560 kg/day).
+1. **Beat `combined_scaled` by at least 10% on FPCM**, on the 2024 `eval_snapshot` rows (FPCM < 3.552 kg/day).
 2. **Calving day is the hard case for milk** (4.84 vs 4.07 kg/day), and 20% of the eval and test snapshots are calving days (more of the rows, since a calving-day snapshot has all 10 periods ahead).
 3. **For fat and protein it is the other way around**: calving day scores better than later snapshots. On later snapshots the baseline copies one test day's fat % and protein %, which is noisy; the scaled herd or previous-lactation value is steadier.
 4. **Bias on 2024 milk (median of prediction minus truth):** -0.36 kg/day on calving days (too low, as expected with milk rising every year) and +1.20 kg/day on later snapshots (too high: carrying the last test day forward ignores that milk falls after the lactation peak). A model should learn both.

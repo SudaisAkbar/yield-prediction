@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 
 from src.evaluation import _weighted_median, evaluate, herd_bootstrap_ci
-from src.fpcm import fpcm_medae
+from src.fpcm import FPCM_A, FPCM_B, FPCM_C, fpcm_medae
 
 
 def make_meta(n=4):
@@ -59,7 +59,8 @@ def test_missing_target_skipped_and_missing_pred_rejected():
         raise AssertionError("a missing prediction should raise")
 
 
-# With fat 4.0 % and protein 3.5 %, FPCM = milk x (0.337 + 0.116 x 4.0 + 0.06 x 3.5) = milk x 1.011
+# With fat 4.0 % and protein 3.5 %, FPCM = milk x K (K = 1.0154 with the partner's formula)
+K = FPCM_A + FPCM_B * 4.0 + FPCM_C * 3.5
 FPCM_TRUE = pd.DataFrame({"milk_kg": [30.0, 30.0, 30.0, 30.0], "fat_pct": [4.0] * 4,
                           "protein_pct": [3.5] * 4})
 FPCM_PRED = FPCM_TRUE.assign(milk_kg=[30.0, 31.0, 32.0, 36.0])  # milk off by 0, 1, 2, 6
@@ -68,8 +69,8 @@ FPCM_PRED = FPCM_TRUE.assign(milk_kg=[30.0, 31.0, 32.0, 36.0])  # milk off by 0,
 def test_fpcm_added_first():
     res = evaluate(FPCM_TRUE, FPCM_PRED, make_meta(), breakdowns=False)
     assert list(res["target"]) == ["fpcm", "milk_kg", "fat_pct", "protein_pct"]
-    fp = res.iloc[0]                                  # FPCM errors 0, 1.011, 2.022, 6.066
-    assert np.isclose(fp["medae"], 1.5165) and np.isclose(fp["mae"], 2.27475)
+    fp = res.iloc[0]                                  # FPCM errors 0, 1K, 2K, 6K
+    assert np.isclose(fp["medae"], 1.5 * K) and np.isclose(fp["mae"], 2.25 * K)
 
 
 def test_fpcm_matches_fpcm_medae():

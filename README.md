@@ -2,7 +2,7 @@
 
 Machine learning project with EPJ (Estonian milk recording). For each cow, predict the mean daily milk yield (kg/day), fat % and protein % of every future ~30-day period of her 305-day lactation, from the day she calves and again after each test day. Metric: median absolute error (MEDAE) of FPCM (fat-protein corrected milk, which combines the three targets), plus MEDAE per target.
 
-> **Data v2 (since 20 Nov 2026).** The partner changed the split to calving year: train = calvings 2021-2024, test = calvings 2025 (with targets), same 200 herds. `01_data_split/` is rebuilt for v2: validation is now train on 2021-2023, score on 2024 (see `01_data_split/README.md`). Sections 3-4 (models) are redone on v2; sections 2 and 5 are still the **v1** results (herd folds) and are being redone on v2.
+> **Data v2 (since 20 Nov 2026).** The partner changed the split to calving year: train = calvings 2021-2024, test = calvings 2025 (with targets), same 200 herds. `01_data_split/` is rebuilt for v2: validation is now train on 2021-2023, score on 2024 (see `01_data_split/README.md`). Sections 3-5 are redone on v2. Section 2 is still the **v1** results (herd folds) and is being redone on v2.
 
 Team: Muhammad Sudais Akbar, Shadu Mady, Ayesha Ateeq Burney, Nav Prabhat Rayal.
 
@@ -117,28 +117,30 @@ MEDAE on the 2024 `eval_snapshot` rows (95% CI by resampling herds); full table:
 
 ### 5. Features (`04_features_explain/`)
 
-**Exploration.** Missing values follow three rules that the provider's flags already mark: no test-day values on the calving day (`is_calving_day`), no previous lactation for first-lactation cows (`has_prev_lact`), no breeding value for 72% of rows (`has_ebv`). Missing values are therefore kept as they are, and no new flags were needed. EHF is the main breed (83% of lactations, EPK 13%).
+**Exploration.** Missing values follow three rules that the provider's flags already mark: no test-day values on the calving day (`is_calving_day`), no previous lactation for first-lactation cows (`has_prev_lact`), no breeding value for 42% of rows (`has_ebv`). Missing values are therefore kept as they are, and no new flags were needed. EHF is the main breed (83% of lactations, EPK 16%).
 
 **New features** (`src/features.py`, tested in `tests/test_features.py`):
 
 | Feature | What | Why |
 | --- | --- | --- |
-| `breed_group` | EHF, EPK, EK or `other`, replaces `breed` | the small breeds have too few lactations to learn from, and the test set has breeds never seen in training |
+| `breed_group` | EHF, EPK, EK or `other`, replaces `breed` | the small breeds have too few lactations to learn from; any breed not seen in training also goes to `other` |
 | `td_milk_change`, `td_fat_change`, `td_protein_change` | change since the previous test day | a jump since the last test day is often partly undone later |
 | `milk_vs_peak` | current test-day milk / highest test-day milk so far | cows at or near their peak drop the most in the coming months |
 | `days_to_period_mid` | days from the snapshot to the middle of the future period | the further ahead the period, the more milk drops |
 
 To use them in a model, call `add_features()` and train on `src.features.MODEL_FEATURES` instead of `FEATURES`. `FEATURES` itself is unchanged (details in `04_features_explain/README.md`).
 
-**Result.** The two best models from section 3, `lgbm_l1` and `xgb_l1`, retrained with the same settings and the new features on the same folds, and scored on the same test-like rows:
+**Result.** `best` from section 4, retrained with the same settings and the new features (fit on 2021-2023), and scored on the same 2024 `eval_snapshot` rows. MEDAE, 95% herd CI in brackets:
 
-| Model | milk_kg | fat_pct | protein_pct |
-| --- | --- | --- | --- |
-| `lgbm_l1` | 3.119 | 0.298 | 0.117 |
-| `lgbm_l1` + new features | 3.089 (3.013-3.167) | 0.293 (0.283-0.303) | 0.115 (0.113-0.118) |
-| `xgb_l1` | 3.101 | 0.297 | 0.116 |
-| `xgb_l1` + new features | **3.060** (2.978-3.135) | **0.291** (0.281-0.300) | **0.115** (0.113-0.117) |
+| Model | FPCM | milk_kg | fat_pct | protein_pct |
+| --- | --- | --- | --- | --- |
+| `best` | 2.913 (2.828-3.002) | 3.023 | 0.288 | 0.110 |
+| `best` + new features | **2.883** (2.795-2.977) | **2.986** | **0.283** | **0.109** |
 
-- With the new features, `xgb_l1` is the best model for milk and fat, and ties `lgbm_l1` on protein. Both models improve by about 1 to 2% on every target.
-- The gain comes from later snapshots (milk -1.7% for `lgbm_l1`, -2.5% for `xgb_l1`). The calving day does not change, because the new features need test days.
-- The gain is small and the 95% CIs overlap, but it points the same way for both models and all three targets.
+- The new features improve every target by 1.0 to 1.7%.
+- The gain comes from later snapshots (FPCM -2.2%, fat -3.5%). The calving day does not change, because the new features need test days.
+- The gain is small and the 95% CIs overlap, but it points the same way for every target and subset, and in a smaller test on 10% of the herds.
+
+**What drives the model (SHAP, `04_shap.ipynb`).** On later snapshots the last test-day value of each target is the most important input; on the calving day the previous lactation's 305-day milk is. The lactation stage (`period`, `days_to_period_mid`, `dim`) is in the top 8 for every target. Each new change feature ranks 7th-9th for its own target on later snapshots (details in `04_features_explain/README.md`).
+
+**Where it goes wrong (`05_errors.ipynb`).** FPCM MEDAE falls from 3.84 kg/day on the calving day to 0.80 after 9 test days. The model predicts too low, more so further ahead (FPCM bias down to -0.5 kg/day in the last periods), which matches the yearly rise in milk. Older cows are harder (2.45 kg/day in first lactation, 3.36 from the fourth). Herds range from 0.9 to 6.2 kg/day, and the hardest herds are mostly predicted too low.

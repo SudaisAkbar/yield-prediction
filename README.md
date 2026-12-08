@@ -2,7 +2,7 @@
 
 Machine learning project with EPJ (Estonian milk recording). For each cow, predict the mean daily milk yield (kg/day), fat % and protein % of every future ~30-day period of her 305-day lactation, from the day she calves and again after each test day. Metric: median absolute error (MEDAE) of FPCM (fat-protein corrected milk, which combines the three targets), plus MEDAE per target.
 
-> **Data v2 (since 20 Nov 2026).** The partner changed the split to calving year: train = calvings 2021-2024, test = calvings 2025 (with targets), same 200 herds. `01_data_split/` is rebuilt for v2: validation is now train on 2021-2023, score on 2024 (see `01_data_split/README.md`). Sections 3-5 are redone on v2. Section 2 is still the **v1** results (herd folds) and is being redone on v2.
+> **Data v2 (since 20 Nov 2026).** The partner changed the split to calving year: train = calvings 2021-2024, test = calvings 2025 (with targets), same 200 herds. `01_data_split/` is rebuilt for v2: validation is now train on 2021-2023, score on 2024 (see `01_data_split/README.md`). Sections 2-5 are redone on v2.
 
 Team: Muhammad Sudais Akbar, Shadu Mady, Ayesha Ateeq Burney, Nav Prabhat Rayal.
 
@@ -58,7 +58,7 @@ Details, commands and all numbers are in each step's README; this is the overvie
 
 **v2 (current):** `train_long` has 12,128,280 rows (calvings 2021-2024, 202,150 lactations, 200 herds); `test_long` has 284,743 rows (calvings 2025, 41,540 lactations, one snapshot each, with targets). Validation: train 2021-2023, valid 2024, scored on `eval_snapshot` rows, which copy the test's design (one snapshot per lactation after 0, 1, 3, 6 or 9 test days, 20% each). 47 checks pass, including the partner's leakage rules. Details: `01_data_split/README.md`.
 
-**v1 (used for the results below):**
+**v1 (earlier version, no longer used):**
 
 The provider's features (one row per cow snapshot: calving day or a test day) are joined to the targets (one row per lactation x future period). Only periods that have not ended at the snapshot are kept, so the table holds exactly what can be predicted at that moment: **7,677,097 rows** (snapshot x period, 1-10) from 199 training herds, with `milk_kg`, `fat_pct` and `protein_pct` on every row. The test table (102,319 rows, 50 herds) matches `sample_submission.csv` row for row.
 
@@ -72,15 +72,18 @@ The provider's features (one row per cow snapshot: calving day or a test day) ar
 
 **Metric:** median absolute error (MEDAE) per target, plus MAE, overall and per subset (calving day vs later snapshots, first vs older lactations, period 1-10). 95% confidence intervals come from resampling **herds** (1000 bootstrap samples), because herds, not rows, are the independent units.
 
-**Test-like set.** Test snapshots are earlier in the lactation than training ones (20% calving days vs 10%; median 82 vs 127 days in milk), and scores on all training rows look too good. The main score therefore uses one snapshot per training lactation, matched to the test set's days in milk (885,604 rows), picked once on the full table so every method is scored on the same rows.
+**Test-like rows.** Every method is fitted on calvings 2021-2023 and scored on the 2024 `eval_snapshot` rows (350,443 rows, one snapshot per lactation, picked like the test set). Scores on all rows look better than the test result.
 
 **Baselines** (rules, no machine learning): the current test day's values, the herd average, the previous lactation, and combinations of them. The best one, **`combined_scaled`** (current test day when there is one, otherwise herd or previous-lactation values scaled per period), sets the bar:
 
-| Target | `combined_scaled` MEDAE (test-like) | Goal for models (-10%) |
+| Target | `combined_scaled` MEDAE (95% CI) | Goal for models (-10%) |
 | --- | --- | --- |
-| milk_kg (kg/day) | 4.461 | < 4.015 |
-| fat_pct | 0.390 | < 0.351 |
-| protein_pct | 0.170 | < 0.153 |
+| FPCM (kg/day) | 3.947 (3.826-4.074) | < 3.552 |
+| milk_kg (kg/day) | 4.338 (4.209-4.458) | < 3.904 |
+| fat_pct | 0.379 (0.367-0.390) | < 0.341 |
+| protein_pct | 0.162 (0.159-0.165) | < 0.146 |
+
+Calving day is the hard case for milk (4.835 vs 4.071 kg/day with test days). Details: `02_evaluation_baselines/README.md`.
 
 ### 3. Models (`03_models/`)
 
@@ -102,17 +105,19 @@ MEDAE on the 2024 `eval_snapshot` rows (95% CI by resampling herds); full table:
 
 | Model | FPCM | milk_kg | fat_pct | protein_pct | FPCM vs `combined_scaled` |
 | --- | --- | --- | --- | --- | --- |
-| **best** | **2.895** (2.808-2.989) | **3.023** | **0.288** | **0.110** | -26.8% |
-| best_xgb | 2.896 (2.813-2.982) | 3.017 | 0.289 | 0.110 | -26.8% |
-| xgb_l1 | 2.906 (2.820-2.998) | 3.030 | 0.289 | 0.111 | -26.5% |
-| lgbm_l1 | 2.927 | 3.053 | 0.290 | 0.112 | -26.0% |
-| lgbm_huber | 2.947 | 3.074 | 0.293 | 0.114 | -25.5% |
-| linear | 3.796 | 4.147 | 0.351 | 0.145 | -4.0% |
-| `combined_scaled` | 3.956 | 4.338 | 0.379 | 0.162 | |
+| **best** | **2.913** (2.828-3.002) | **3.023** | **0.288** | **0.110** | -26.2% |
+| best_xgb | 2.896* (2.813-2.982) | 3.017 | 0.289 | 0.110 | -26.8% |
+| xgb_l1 | 2.906* (2.820-2.998) | 3.030 | 0.289 | 0.111 | -26.5% |
+| lgbm_l1 | 2.927* | 3.053 | 0.290 | 0.112 | -26.0% |
+| lgbm_huber | 2.947* | 3.074 | 0.293 | 0.114 | -25.5% |
+| linear | 3.796* | 4.147 | 0.351 | 0.145 | -4.0% |
+| `combined_scaled` | 3.947 | 4.338 | 0.379 | 0.162 | |
 
-- Every tree model beats the -10% goal on all four scores (FPCM < 3.560). The top models' CIs overlap; tuning gained about 1%, and `best`'s 2024 score is slightly optimistic because it was tuned on the same rows.
-- **Tuned LightGBM vs tuned XGBoost:** the two best untuned models were both tuned. They tie on FPCM (2.895 vs 2.896; paired herd-bootstrap CI of the difference -0.010 to +0.014), and no target differs in practice (fat: LightGBM better by 0.001). LightGBM is kept because it is lowest on FPCM and trains twice as fast (`03_models/README.md`, section 3).
-- Calving day stays the hard case: FPCM 3.82 for `best` (baseline 4.51) vs 2.54 on later snapshots (baseline 3.67). A separate calving-day model did not help (FPCM 2.895, same as `best`).
+\* FPCM with the old formula (before 6 Dec 2026), compared with the old baseline 3.956. Only `best` was rescored with the partner's formula; milk, fat and protein do not depend on it.
+
+- Every tree model beats the -10% goal on all four scores (FPCM < 3.552). The top models' CIs overlap; tuning gained about 1%, and `best`'s 2024 score is slightly optimistic because it was tuned on the same rows.
+- **Tuned LightGBM vs tuned XGBoost:** the two best untuned models were both tuned. They tie on FPCM (2.895 vs 2.896 on the old formula; paired herd-bootstrap CI of the difference -0.010 to +0.014), and no target differs in practice (fat: LightGBM better by 0.001). LightGBM is kept because it is lowest on FPCM and trains twice as fast (`03_models/README.md`, section 3).
+- Calving day stays the hard case: FPCM 3.83 for `best` (baseline 4.51) vs 2.56 on later snapshots (baseline 3.66). A separate calving-day model did not help (it tied `best` on the old formula).
 - Milk rises every year; `best` predicts 2024 milk slightly too low (median -0.25 kg/day, up to -0.5 kg/day in period 10).
 
 ### 5. Features (`04_features_explain/`)
@@ -144,3 +149,25 @@ To use them in a model, call `add_features()` and train on `src.features.MODEL_F
 **What drives the model (SHAP, `04_shap.ipynb`).** On later snapshots the last test-day value of each target is the most important input; on the calving day the previous lactation's 305-day milk is. The lactation stage (`period`, `days_to_period_mid`, `dim`) is in the top 8 for every target. Each new change feature ranks 7th-9th for its own target on later snapshots (details in `04_features_explain/README.md`).
 
 **Where it goes wrong (`05_errors.ipynb`).** FPCM MEDAE falls from 3.84 kg/day on the calving day to 0.80 after 9 test days. The model predicts too low, more so further ahead (FPCM bias down to -0.5 kg/day in the last periods), which matches the yearly rise in milk. Older cows are harder (2.45 kg/day in first lactation, 3.36 from the fourth). Herds range from 0.9 to 6.2 kg/day, and the hardest herds are mostly predicted too low.
+
+### 6. Final model and 2025 test (`04_features_explain/06_final.ipynb`)
+
+The final model is `best` + new features from section 5, with the same settings, refit on all calvings 2021-2024 (12,127,156 rows) and scored once on the 2025 test set (284,743 rows, 41,540 lactations, 200 herds). MEDAE, 95% herd CI in brackets; full table: `04_features_explain/results/final_test_scores.csv`.
+
+| | FPCM | milk_kg | fat_pct | protein_pct |
+| --- | --- | --- | --- | --- |
+| 2025 test | **2.914** (2.812-3.005) | 3.002 | 0.295 | 0.114 |
+| 2024 practice run (section 5) | 2.883 | 2.986 | 0.283 | 0.109 |
+
+Compared with the partner's benchmark (MEDAE):
+
+| Target | Calving day: ours / partner | Later snapshots: ours / partner |
+| --- | --- | --- |
+| FPCM | 3.987 / 3.847 (+3.6%) | **2.501** / 2.566 (-2.5%) |
+| milk_kg | 4.302 / 4.073 (+5.6%) | **2.528** / 2.538 (-0.4%) |
+| fat_pct | 0.379 / 0.365 (+3.7%) | **0.262** / 0.263 (-0.4%) |
+| protein_pct | 0.155 / 0.146 (+5.8%) | **0.098** / 0.099 (-0.6%) |
+
+- The 2025 score is close to the 2024 one, so the model holds up on a new year.
+- After test days the model beats the partner on every target. On the calving day it is 4-6% worse.
+

@@ -1,8 +1,8 @@
 # 04 Features and explainability
 
 Exploration of the team table, new features, and explanations of the best model (SHAP).
-Steps 1-7 (exploration, encoding, new features, testing them in a model, SHAP, error analysis)
-are done, all on data v2.
+Steps 1-8 (exploration, encoding, new features, testing them in a model, SHAP, error analysis,
+final model on the 2025 test set) are done, all on data v2.
 
 ## How to run
 
@@ -16,6 +16,7 @@ jupyter nbconvert --to notebook --execute --inplace 04_features_explain/02_featu
 jupyter nbconvert --to notebook --execute --inplace 04_features_explain/03_feature_test.ipynb --ExecutePreprocessor.timeout=-1
 jupyter nbconvert --to notebook --execute --inplace 04_features_explain/04_shap.ipynb --ExecutePreprocessor.timeout=-1
 jupyter nbconvert --to notebook --execute --inplace 04_features_explain/05_errors.ipynb
+jupyter nbconvert --to notebook --execute --inplace 04_features_explain/06_final.ipynb --ExecutePreprocessor.timeout=-1
 ```
 
 Or open the notebooks in Jupyter or VS Code and run all cells. `01` and `02` use 10% of the herds
@@ -39,6 +40,10 @@ eval rows (about 20 min).
 `03`'s full run (`results/pred_best_new_features_full.parquet`), trains nothing, and takes about
 a minute.
 
+`06_final.ipynb` trains the final model (`best` with the new features) on all calvings 2021-2024
+and scores it once on the 2025 test set: about 40 min and 8 GB of free RAM. It saves the three
+models in `results/models/final_*.txt` (not in git); later runs load them.
+
 ## What it makes
 
 | File | What it is |
@@ -48,6 +53,7 @@ a minute.
 | `03_feature_test.ipynb` | steps 4-5: `best` with the new features vs `best` in `model_scores.csv` |
 | `04_shap.ipynb` | step 6: SHAP values of `best` with the new features |
 | `05_errors.ipynb` | step 7: errors by test days seen, period, parity, breed group, milk level and herd |
+| `06_final.ipynb` | step 8: final model on 2021-2024, scored on the 2025 test set |
 | `src/features.py` | `add_features()`, `test_day_history()`, `group_breeds()`, `NEW_FEATURES`, `MODEL_FEATURES` |
 | `tests/test_features.py` | checks of `src/features.py` on made-up numbers |
 | `results/targets_distribution.png` | histograms of milk, fat % and protein % |
@@ -64,6 +70,7 @@ a minute.
 | `results/error_breakdown.csv` | MEDAE per target and median bias, per group of each breakdown |
 | `results/error_breakdown.png` | FPCM MEDAE and bias by test days seen, period, parity and true milk level |
 | `results/error_by_herd.csv` | FPCM MEDAE and bias per herd, with herd size and herd average milk |
+| `results/final_test_scores.csv` | scores of the final model on the 2025 test set |
 | `results/error_by_herd.png` | spread of the herds' FPCM MEDAE, and MEDAE against herd size |
 | `data/processed/history_train.parquet` | not in git: test-day changes for every training snapshot |
 | `data/processed/history_test.parquet` | not in git: the same for every test snapshot |
@@ -251,6 +258,19 @@ median error (below 0: predicted too low). FPCM MEDAE overall 2.883 kg/day, bias
 **Ideas this points to:** a herd trend feature (how fast the herd's milk rose in earlier years)
 or a year correction for the under-prediction; training on 2021-2024 for the final model, which
 also brings it a year closer to the 2025 test.
+
+### Step 8: final model on the 2025 test set
+
+`best` with the new features, same settings, refit on all calvings 2021-2024 (12,127,156 rows) and
+scored on the 2025 test set (284,743 rows, 200 herds). MEDAE, 95% herd CI in brackets:
+
+| | FPCM | milk_kg | fat_pct | protein_pct |
+| --- | --- | --- | --- | --- |
+| 2025 test | **2.914** (2.812-3.005) | 3.002 | 0.295 | 0.114 |
+| 2024 (steps 4-5) | 2.883 | 2.986 | 0.283 | 0.109 |
+
+Against the partner's benchmark (FPCM, calving day / later snapshots: 3.847 / 2.566) the final
+model gets 3.987 / 2.501: better after test days on every target, 4-6% worse on the calving day.
 
 ## Next
 

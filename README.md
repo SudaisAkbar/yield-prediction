@@ -56,7 +56,7 @@ Details, commands and all numbers are in each step's README; this is the overvie
 
 ### 1. Data and split (`01_data_split/`)
 
-**v2 (current):** `train_long` has 12,128,280 rows (calvings 2021-2024, 202,150 lactations, 200 herds); `test_long` has 284,743 rows (calvings 2025, 41,540 lactations, one snapshot each, with targets). Validation: train 2021-2023, valid 2024, scored on `eval_snapshot` rows, which copy the test's design (one snapshot per lactation after 0, 1, 3, 6 or 9 test days, 20% each). 47 checks pass, including the partner's leakage rules. Details: `01_data_split/README.md`.
+**v2 (current):** `train_long` has 12,128,280 rows (calvings 2021-2024, 202,150 lactations, 200 herds); `test_long` has 284,743 rows (calvings 2025, 41,540 lactations, one snapshot each, with targets). Validation: train 2021-2023, valid 2024, scored on `eval_snapshot` rows, which copy the test's design (one snapshot per lactation after 0, 1, 3, 6 or 9 test days, 20% each). 49 checks run with 0 failures, including the partner's leakage rules. Details: `01_data_split/README.md`.
 
 ### 2. Evaluation and baselines (`02_evaluation_baselines/`)
 

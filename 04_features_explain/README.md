@@ -165,8 +165,8 @@ Correlation is only a first look. Steps 4-5 test the features in a model.
 
 The team's best model, `best` from `03_models` (LightGBM, L1 loss, tuned settings and rounds),
 trained again with the new features: fit on the 2021-2023 calvings of all 200 herds, scored on
-the same 350,443 rows of 2024 `eval_snapshot` rows as `best` in
-`03_models/results/model_scores.csv` (the row counts are checked in the notebook). Same settings and seed; only the feature list
+the same 350,443 2024 `eval_snapshot` rows as `best` in `03_models/results/model_scores.csv`
+(the notebook checks that the row counts match). Same settings and seed; only the feature list
 differs. MEDAE:
 
 | Target | `best` | with new features | Change | Later snapshots only |
@@ -256,7 +256,7 @@ median error (below 0: predicted too low). FPCM MEDAE overall 2.883 kg/day, bias
    10, 3.1% by more than 15.
 
 **Ideas this points to:** a herd trend feature (how fast the herd's milk rose in earlier years)
-or a year correction for the under-prediction; training on 2021-2024 for the final model, which
+or a year correction for the under-prediction. Training the final model on 2021-2024 (step 8)
 also brings it a year closer to the 2025 test.
 
 ### Step 8: final model on the 2025 test set
